@@ -6,17 +6,29 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "backend:lint": "eslint backend",
+    "backend:typecheck": "tsc -p backend/tsconfig.json --noEmit",
+    "backend:build": "tsc -p backend/tsconfig.json",
+    "backend:start": "node --env-file-if-exists=.env backend/dist/server.js",
+    "db:migrate": "node --env-file-if-exists=.env backend/dist/db-cli.js migrate",
+    "db:seed": "node --env-file-if-exists=.env backend/dist/db-cli.js seed",
+    "backend:test": "npm run backend:build && node --env-file-if-exists=.env --test backend/dist/verify.test.js"
   },
   "license": "ISC",
   "type": "module",
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
+    "fastify": "^5.12.8",
+    "node-pg-migrate": "^9.0.1",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
