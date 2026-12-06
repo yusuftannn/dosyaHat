@@ -1,0 +1,130 @@
+import { StrictMode, useState, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BrowserRouter,
+  Link,
+  NavLink,
+  Outlet,
+  Route,
+  Routes,
+  useNavigate,
+} from "react-router-dom";
+import { seed, type Demo } from "./demo";
+import { Portfolio, RequestList, RequestDetail } from "./work";
+import { Producer, Recipient, Packages } from "./sharing";
+import { DemoContext, useDemo } from "./ui";
+import "@fontsource-variable/instrument-sans";
+import "./style.css";
+
+function Layout() {
+  return (
+    <div className="layout">
+      <aside className="sidebar">
+        <Link to="/talepler" className="brand">
+          <span aria-hidden="true">D</span> DosyaHat
+        </Link>
+        <div className="workspace">Marmara Karbon</div>
+        <nav aria-label="Çalışma alanı">
+          <NavLink to="/portfoy">Müşteri portföyü</NavLink>
+          <NavLink to="/talepler">Talepler</NavLink>
+          <NavLink to="/paketler">Teslim paketleri</NavLink>
+        </nav>
+        <div className="account">
+          <span aria-hidden="true">MK</span>
+          <div>
+            Marmara Karbon<small>Danışmanlık firması yöneticisi</small>
+          </div>
+        </div>
+      </aside>
+      <main>
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+function DemoTools() {
+  const { data, update, resetAccess } = useDemo();
+  const navigate = useNavigate();
+  const request = data.requests.find((entry) => entry.invite);
+  const packet = [...data.packages].reverse().find((entry) => entry.published);
+  return (
+    <details className="demo-tools">
+      <summary>Demo kontrolleri</summary>
+      <nav aria-label="Demo görünümleri">
+        <Link to="/talepler/pilot">Danışman görünümü</Link>
+        {request?.invite && (
+          <Link to={"/uretici/" + request.invite.id}>Üretici görünümü</Link>
+        )}
+        {packet && <Link to={"/alici/" + packet.id}>Alıcı görünümü</Link>}
+        <button
+          onClick={() => {
+            update(seed);
+            resetAccess();
+            navigate("/talepler/pilot");
+          }}
+        >
+          Başlangıç verisini yükle
+        </button>
+      </nav>
+    </details>
+  );
+}
+
+function App() {
+  const [data, setData] = useState(seed);
+  const dataRef = useRef(data);
+  const [access, setAccess] = useState<Record<string, number>>({});
+  function update(operation: (demo: Demo) => Demo) {
+    const next = operation(dataRef.current);
+    const changed = next !== dataRef.current;
+    dataRef.current = next;
+    setData(next);
+    return changed;
+  }
+  return (
+    <DemoContext.Provider
+      value={{
+        data,
+        update,
+        access,
+        verify: (key) =>
+          setAccess((current) => ({
+            ...current,
+            [key]: Date.now() + 12 * 3600000,
+          })),
+        resetAccess: () => setAccess({}),
+      }}
+    >
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<RequestList />} />
+          <Route path="portfoy" element={<Portfolio />} />
+          <Route path="talepler" element={<RequestList />} />
+          <Route path="talepler/:requestId" element={<RequestDetail />} />
+          <Route path="paketler" element={<Packages />} />
+        </Route>
+        <Route path="uretici/:token" element={<Producer />} />
+        <Route path="alici/:token" element={<Recipient />} />
+        <Route
+          path="*"
+          element={
+            <main>
+              <h1>Sayfa bulunamadı</h1>
+              <Link to="/talepler">Taleplere dön</Link>
+            </main>
+          }
+        />
+      </Routes>
+      <DemoTools />
+    </DemoContext.Provider>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </StrictMode>,
+);
