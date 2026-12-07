@@ -13,6 +13,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO memberships (workspace_id, user_id, role, created_at) VALUES
   (md5('pilot:workspace')::uuid, md5('pilot:admin')::uuid, 'admin', '2026-11-20T09:00:00Z'),
   (md5('pilot:workspace')::uuid, md5('pilot:consultant')::uuid, 'consultant', '2026-11-20T09:00:00Z'),
+  (md5('pilot:other-workspace')::uuid, md5('pilot:consultant')::uuid, 'admin', '2026-11-20T09:00:00Z'),
   (md5('pilot:other-workspace')::uuid, md5('pilot:other-user')::uuid, 'consultant', '2026-11-20T09:00:00Z')
 ON CONFLICT DO NOTHING;
 

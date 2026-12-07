@@ -561,3 +561,7 @@ summary {
     flex-wrap: wrap;
   }
 }
+.panel-space { margin-bottom: var(--space); }
+.panel-search { display: flex; align-items: end; flex-wrap: wrap; margin: 0 0 var(--space); }
+.panel-search label { flex: 1 1 200px; max-width: 340px; }
+.panel-pagination { padding: var(--space); }

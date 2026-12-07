@@ -3,6 +3,7 @@ export interface Config {
   host: string
   port: number
   environment: 'development' | 'test' | 'production'
+  origin: string
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -27,5 +28,16 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!/^\d+$/.test(rawPort) || port < 1 || port > 65535) throw new Error('API_PORT 1–65535 arasında bir tam sayı olmalıdır.')
   const host = env.API_HOST ?? '127.0.0.1'
   if (!host.trim() || /\s/.test(host)) throw new Error('API_HOST boş olamaz veya boşluk içeremez.')
-  return { databaseUrl, port, host, environment }
+  const rawOrigin = env.APP_ORIGIN ?? (environment === 'production' ? '' : 'http://localhost:5173')
+  let origin: string
+  try {
+    const url = new URL(rawOrigin)
+    const localHttp = environment !== 'production' && url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    if ((url.protocol !== 'https:' && !localHttp) || url.origin !== rawOrigin) throw new Error()
+    origin = url.origin
+  } catch {
+    throw new Error('APP_ORIGIN geçerli bir HTTPS origin olmalıdır. Yerel geliştirmede loopback HTTP kullanılabilir.')
+  }
+  return { databaseUrl, port, host, environment, origin }
 }

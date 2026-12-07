@@ -2,11 +2,14 @@ import { randomUUID } from 'node:crypto'
 import Fastify, { LogController } from 'fastify'
 import pg from 'pg'
 import type { Config } from './config.js'
+import { registerInternalApi } from './internal-api.js'
 
 export function createApp(config: Config) {
   const app = Fastify({
     logger: config.environment !== 'test',
     genReqId: () => randomUUID(),
+    requestIdHeader: false,
+    trustProxy: false,
     logController: new LogController({ disableRequestLogging: true }),
   })
   const pool = new pg.Pool({
@@ -52,5 +55,6 @@ export function createApp(config: Config) {
       })
     }
   })
+  app.register(async scope => registerInternalApi(scope, pool, config))
   return app
 }

@@ -21,6 +21,7 @@ async function run() {
     console.log(action === 'migrate' ? 'Migration tamamlandı.' : 'Pilot seed tamamlandı.')
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code
+    if (code === 'P4001') throw new Error('Normalleştirilmiş e-posta çakışması var. Hesapları inceleyip çakışmayı giderin ve migration işlemini yeniden çalıştırın.')
     const detail = typeof code === 'string' && /^[A-Z0-9_]{1,24}$/.test(code) ? ' (' + code + ')' : ''
     throw new Error(`Veritabanı işlemi tamamlanamadı${detail}. Bağlantıyı ve migration durumunu kontrol edin.`)
   }
