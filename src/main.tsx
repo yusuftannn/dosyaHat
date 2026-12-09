@@ -15,6 +15,7 @@ import { Portfolio, RequestList, RequestDetail } from "./work";
 import { Producer, Recipient, Packages } from "./sharing";
 import { DemoContext, useDemo } from "./ui";
 import { InternalPanel, Login } from "./internal";
+import { ProducerAccess } from "./producer-access";
 import "@fontsource-variable/instrument-sans";
 import "./style.css";
 
@@ -75,7 +76,7 @@ function DemoTools() {
 
 function App() {
   const { pathname } = useLocation();
-  const isInternal = /^\/(giris|panel)(\/|$)/.test(pathname);
+  const isLive = /^\/(giris|panel|uretici-erisim)(\/|$)/.test(pathname);
   const [data, setData] = useState(seed);
   const dataRef = useRef(data);
   const [access, setAccess] = useState<Record<string, number>>({});
@@ -103,6 +104,7 @@ function App() {
       <Routes>
         <Route path="giris" element={<Login />} />
         <Route path="panel/*" element={<InternalPanel />} />
+        <Route path="uretici-erisim" element={<ProducerAccess />} />
         <Route element={<Layout />}>
           <Route index element={<RequestList />} />
           <Route path="portfoy" element={<Portfolio />} />
@@ -122,7 +124,7 @@ function App() {
           }
         />
       </Routes>
-      {!isInternal && <DemoTools />}
+      {!isLive && <DemoTools />}
     </DemoContext.Provider>
   );
 }

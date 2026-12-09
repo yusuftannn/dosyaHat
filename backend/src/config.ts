@@ -1,9 +1,12 @@
+import { mailKey } from './mail-crypto.js'
+
 export interface Config {
   databaseUrl: string
   host: string
   port: number
   environment: 'development' | 'test' | 'production'
   origin: string
+  mailPayloadKey?: Buffer
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -39,5 +42,5 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   } catch {
     throw new Error('APP_ORIGIN geçerli bir HTTPS origin olmalıdır. Yerel geliştirmede loopback HTTP kullanılabilir.')
   }
-  return { databaseUrl, port, host, environment, origin }
+  return { databaseUrl, port, host, environment, origin, mailPayloadKey:mailKey(env) }
 }

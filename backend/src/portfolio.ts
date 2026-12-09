@@ -1,7 +1,7 @@
 import type pg from 'pg'
 
 // Apply membership and assignment visibility before filtering or counting rows.
-const visibleCustomers = `
+export const visibleCustomers = `
   SELECT c.id, c.name, c.archived_at AS "archivedAt"
   FROM customers c
   JOIN memberships m ON m.workspace_id = c.workspace_id AND m.user_id = $1

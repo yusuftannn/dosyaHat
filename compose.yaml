@@ -16,7 +16,7 @@ services:
       retries: 15
 
   api:
-    build:
+    build: &backend-build
       context: .
       dockerfile: backend/Dockerfile
     environment:
@@ -24,12 +24,34 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: 3001
       APP_ORIGIN: "${APP_ORIGIN:-http://localhost:5173}"
+      MAIL_PAYLOAD_KEY: "${MAIL_PAYLOAD_KEY:-}"
       DATABASE_URL: "postgresql://dosyahat:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/dosyahat"
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
     depends_on:
       db:
         condition: service_healthy
+
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+    ports:
+      - "127.0.0.1:${MAILPIT_WEB_PORT:-8025}:8025"
+
+  worker:
+    build: *backend-build
+    command: ["node", "backend/dist/worker.js"]
+    environment:
+      NODE_ENV: development
+      APP_ORIGIN: "${APP_ORIGIN:-http://localhost:5173}"
+      DATABASE_URL: "postgresql://dosyahat:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/dosyahat"
+      MAIL_PAYLOAD_KEY: "${MAIL_PAYLOAD_KEY:-}"
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
 
 volumes:
   postgres_data:

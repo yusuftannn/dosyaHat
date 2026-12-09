@@ -5,6 +5,8 @@ import type pg from 'pg'
 import type { Config } from './config.js'
 import { checkPassword, hashPassword, normalizeEmail, validEmail, validId } from './credentials.js'
 import { customerDetail, listCustomers } from './portfolio.js'
+import { RequestError } from './request-data.js'
+import { registerRequestRoutes } from './request-routes.js'
 
 const cookieName = 'dosyahat_session'
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -50,6 +52,10 @@ export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, c
   }
 
   await app.register(async routes => {
+    routes.setErrorHandler((error, request, reply) => {
+      if (error instanceof RequestError) return fail(request,reply,error.statusCode,error.code,error.message)
+      throw error
+    })
     routes.addHook('onRequest', async (request, reply) => {
       reply.header('Cache-Control', 'no-store')
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.headers.origin !== config.origin) {
@@ -153,5 +159,6 @@ export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, c
       }
       return fail(request, reply, 404, 'customer_not_found', 'Müşteri bulunamadı.')
     })
+    registerRequestRoutes(routes,pool,config,readSession,config.mailPayloadKey)
   }, { prefix: '/api' })
 }

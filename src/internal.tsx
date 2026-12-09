@@ -1,27 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { Badge, ErrorText, Heading } from './ui'
+import { api, ApiError, errorMessage, json } from './api'
+import { InternalRequests } from './requests'
 
 type Workspace = { id: string; name: string; role: 'admin' | 'consultant' }
 type Session = { activeWorkspace: Workspace | null; workspaces: Workspace[] }
 type Customer = { id: string; name: string; archivedAt: string | null }
 type CustomerPage = { customers: Customer[]; total: number }
-
-class ApiError extends Error {
-  constructor(readonly status: number, message: string) { super(message) }
-}
-const errorMessage = (error: unknown) => error instanceof ApiError && error.status < 500
-  ? error.message : 'Sunucuya ulaşılamadı. Tekrar deneyin.'
-async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch('/api' + path, options)
-  if (response.status === 204) return undefined as T
-  const data = await response.json()
-  if (!response.ok) throw new ApiError(response.status, data.error.message)
-  return data as T
-}
-const json = (method: string, body: object): RequestInit => ({
-  method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-})
 
 export function Login() {
   const location = useLocation()
@@ -69,6 +55,8 @@ export function InternalPanel() {
   const [portfolioKey, setPortfolioKey] = useState(0)
   const navigate = useNavigate()
   const detail = useMatch('/panel/musteri/:id')
+  const requests = useMatch('/panel/talepler/*')
+  const expire = useCallback(() => setExpired(true), [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -114,10 +102,10 @@ export function InternalPanel() {
   return <div className="layout">
     <aside className="sidebar">
       <Link to="/panel" className="brand"><span aria-hidden="true">D</span> DosyaHat</Link>
-      <nav aria-label="Danışmanlık paneli"><Link to="/panel">Müşteri portföyü</Link></nav>
+      <nav aria-label="Danışmanlık paneli"><Link to="/panel">Müşteri portföyü</Link><Link to="/panel/talepler">Talepler</Link></nav>
     </aside>
     <main>
-      <Heading title={active ? 'Müşteri portföyü' : 'Çalışma alanı'} context={active
+      <Heading title={active ? requests ? 'Belge talepleri' : 'Müşteri portföyü' : 'Çalışma alanı'} context={active
         ? active.name + ' · ' + (active.role === 'admin' ? 'Danışmanlık firması yöneticisi' : 'Danışman') : undefined}>
         {session && <button disabled={busy} onClick={() => void changeSession()}>Çıkış yap</button>}
       </Heading>
@@ -132,7 +120,8 @@ export function InternalPanel() {
       <ErrorText value={error} />
       {initializing || busy ? <p role="status">Oturum yükleniyor…</p>
         : !session ? <button onClick={() => { setError(''); setInitializing(true); setReload(value => value + 1) }}>Tekrar dene</button>
-          : active && <PortfolioData key={active.id + ':' + portfolioKey} customerId={detail?.params.id} onExpired={() => setExpired(true)} />}
+          : active && (requests ? <InternalRequests key={active.id + ':' + portfolioKey} onExpired={expire} />
+            : <PortfolioData key={active.id + ':' + portfolioKey} customerId={detail?.params.id} onExpired={expire} />)}
     </main>
   </div>
 }

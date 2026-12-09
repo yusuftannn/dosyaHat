@@ -14,7 +14,8 @@
     "db:migrate": "node --env-file-if-exists=.env backend/dist/db-cli.js migrate",
     "db:seed": "node --env-file-if-exists=.env backend/dist/db-cli.js seed",
     "backend:test": "npm run backend:build && node --env-file-if-exists=.env --test backend/dist/verify.test.js",
-    "account:prepare": "node --env-file-if-exists=.env backend/dist/account-cli.js"
+    "account:prepare": "node --env-file-if-exists=.env backend/dist/account-cli.js",
+    "mail:worker": "node --env-file-if-exists=.env backend/dist/worker.js"
   },
   "license": "ISC",
   "type": "module",
@@ -24,6 +25,7 @@
     "@node-rs/argon2": "^2.2.2",
     "fastify": "^5.12.8",
     "node-pg-migrate": "^9.0.1",
+    "nodemailer": "^10.6.6",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
