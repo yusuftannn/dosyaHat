@@ -35,7 +35,21 @@ export function createApp(config: Config) {
     const status = error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number'
       ? error.statusCode : 500
     const expected = Number.isInteger(status) && status >= 400 && status < 500
-    if (!expected) request.log.error('Beklenmeyen istek hatası.')
+    if (!expected) {
+      if (config.environment === 'development' && error instanceof Error) {
+        request.log.error({
+          method: request.method,
+          route: request.routeOptions.url,
+          exception: {
+            message: error.message,
+            code: 'code' in error && typeof error.code === 'string' ? error.code : undefined,
+            stack: error.stack,
+          },
+        }, 'Beklenmeyen istek hatası.')
+      } else {
+        request.log.error('Beklenmeyen istek hatası.')
+      }
+    }
     reply.code(expected ? status : 500).send({
       error: expected
         ? { code: 'invalid_request', message: 'İstek işlenemedi.' }

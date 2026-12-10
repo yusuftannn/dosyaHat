@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessage, json } from './api'
-import { Badge, date, ErrorText } from './ui'
+import { Badge, date, ErrorText, StatusPanel, useFieldErrors } from './ui'
 
 type Entry = { id:string; name:string }
 type Options = { customers:(Entry & { archivedAt:string | null })[];
@@ -47,7 +47,7 @@ export function InternalRequests({ onExpired }: { onExpired: () => void }) {
   const [retry,setRetry] = useState(0)
   const options = useResult<Options>('/request-options',onExpired,retry)
   if (options?.error) return <><ErrorText value={options.error} /><button onClick={() => setRetry(value => value + 1)}>Tekrar dene</button></>
-  if (!options?.value) return <p role="status">Talep seçenekleri yükleniyor…</p>
+  if (!options?.value) return <StatusPanel loading>Talep seçenekleri yükleniyor…</StatusPanel>
   return create ? <NewDraft options={options.value} onExpired={onExpired} />
     : detail?.params.id ? <RequestDetail key={detail.params.id} id={detail.params.id} options={options.value} onExpired={onExpired} />
       : <RequestList options={options.value} onExpired={onExpired} />
@@ -59,6 +59,11 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
   const [retry,setRetry] = useState(0)
   const result = useResult<{ requests:Row[]; total:number }>('/requests?' + filter,onExpired,retry)
   const page = Number(filter.get('page') ?? 1)
+  const applied = [
+    { key:'customer', label:'Müşteri', value:options.customers.find(item => item.id === filter.get('customer'))?.name },
+    { key:'period', label:'Dönem', value:options.periods.find(item => item.id === filter.get('period'))?.name },
+    { key:'status', label:'Durum', value:requestLabels[filter.get('status') as keyof typeof requestLabels] },
+  ].filter(item => filter.has(item.key))
   function change(key: string,value: string) {
     const next = new URLSearchParams(filter)
     if (key !== 'page') next.delete('page')
@@ -66,10 +71,16 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
     else next.delete(key)
     setFilter(next)
   }
-  return <section className="surface table-wrap">
-    <div className="table-title"><h2>Talep listesi</h2><Link className="button primary" to="/panel/talepler/yeni">Yeni talep</Link></div>
-    <div className="table-title mobile-filter-row"><button className="mobile-filter" aria-expanded={mobile} onClick={() => setMobile(!mobile)}>Filtreler</button></div>
-    <div className={'filters ' + (mobile ? 'shown' : '')}>
+  return <section className="surface table-wrap live-requests" aria-labelledby="request-list-title">
+    <div className="table-title list-header">
+      <div><h2 id="request-list-title">Talep listesi</h2>{result?.value && <p className="muted">{result.value.total} talep</p>}</div>
+      <Link className="button primary" to="/panel/talepler/yeni"><span aria-hidden="true">＋ </span>Yeni talep</Link>
+    </div>
+    <div className="list-toolbar">
+    <button className="mobile-filter" type="button" aria-expanded={mobile} aria-controls="request-filters" onClick={() => setMobile(!mobile)}>
+      Filtreler{applied.length ? ' (' + applied.length + ')' : ''}
+    </button>
+    <div id="request-filters" className={'filters ' + (mobile ? 'shown' : '')}>
       <label>Müşteri<select value={filter.get('customer') ?? ''} onChange={event => change('customer',event.target.value)}>
         <option value="">Tüm müşteriler</option>{options.customers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
@@ -79,31 +90,46 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
       <label>Durum<select value={filter.get('status') ?? ''} onChange={event => change('status',event.target.value)}>
         <option value="">Tüm durumlar</option>{Object.entries(requestLabels).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>
-      {filter.size > 0 && <button onClick={() => setFilter({})}>Filtreleri temizle</button>}
+    </div>
+    {applied.length > 0 && <div className="applied-filters" aria-label="Uygulanan filtreler">
+      {applied.map(item => <button type="button" key={item.key} className="filter-chip"
+        aria-label={item.label + ' filtresini kaldır' + (item.value ? ', ' + item.value : '')} onClick={() => change(item.key,'')}>
+        {item.label}{item.value && ' · ' + item.value} <span aria-hidden="true">×</span>
+      </button>)}
+      <button className="text-button" onClick={() => setFilter({})}>Filtreleri temizle</button>
+    </div>}
     </div>
     {result?.error ? <div className="external-card"><ErrorText value={result.error} /><button onClick={() => setRetry(value => value + 1)}>Tekrar dene</button></div>
-      : !result?.value ? <p className="empty" role="status">Talepler yükleniyor…</p>
-        : result.value.requests.length ? <table><thead><tr><th>Müşteri / Tesis</th><th>Dönem</th><th>Son tarih</th><th>Durum</th><th>Kabul edilen</th></tr></thead>
+      : !result?.value ? <StatusPanel loading>Talepler yükleniyor…</StatusPanel>
+        : result.value.requests.length ? <table className="request-table" aria-labelledby="request-list-title">
+          <thead><tr><th scope="col">Müşteri / Tesis</th><th scope="col">Durum</th><th scope="col">Son tarih</th><th scope="col">Dönem</th><th scope="col">Kabul edilen</th><th scope="col"><span className="sr-only">İşlem</span></th></tr></thead>
           <tbody>{result.value.requests.map(row => <tr key={row.id}>
-            <td data-label="Müşteri / Tesis"><Link to={'/panel/talepler/' + row.id}>{row.customer}</Link><small>{row.facility}</small></td>
-            <td data-label="Dönem">{row.period}</td><td data-label="Son tarih">{date(row.dueDate)}</td>
-            <td data-label="Durum"><div className="badges"><Badge>{requestLabels[row.status]}</Badge>{row.overdue && <Badge>Gecikti</Badge>}</div></td>
-            <td data-label="Kabul edilen">{row.accepted} / {row.itemCount}</td>
-          </tr>)}</tbody></table> : <p className="empty">Gösterilecek talep yok.</p>}
+            <td className="request-identity" data-label="Müşteri / Tesis"><Link to={'/panel/talepler/' + row.id}>{row.customer}</Link><small>{row.facility}</small></td>
+            <td className="request-state" data-label="Durum"><div className="badges"><Badge>{requestLabels[row.status]}</Badge>{row.overdue && <Badge>Gecikti</Badge>}</div></td>
+            <td data-label="Son tarih"><time dateTime={row.dueDate}>{date(row.dueDate)}</time></td>
+            <td data-label="Dönem">{row.period}</td>
+            <td data-label="Kabul edilen"><span className="numeric">{row.accepted} / {row.itemCount}</span></td>
+            <td className="request-row-action"><Link className="button" aria-label={row.customer + ', ' + row.facility + ' talebinin detayı'} to={'/panel/talepler/' + row.id}>Detay <span aria-hidden="true">→</span></Link></td>
+          </tr>)}</tbody></table> : <StatusPanel>
+            {applied.length ? 'Filtrelere uygun talep bulunamadı.' : page > 1 ? 'Bu sayfada talep yok.' : 'Henüz talep oluşturulmadı.'}
+          </StatusPanel>}
     {result?.value && (page > 1 || result.value.total > 25) && <div className="actions panel-pagination">
-      <button disabled={page <= 1} onClick={() => change('page',String(page - 1))}>Önceki</button>
+      <button disabled={page <= 1} onClick={() => change('page',String(page - 1))}>Önceki</button><span className="muted">Sayfa {page}</span>
       <button disabled={page * 25 >= result.value.total} onClick={() => change('page',String(page + 1))}>Sonraki</button>
     </div>}
   </section>
 }
 
-function ItemEditor({ items,products,update }: { items:EditableItem[]; products:Entry[]; update:(items:EditableItem[]) => void }) {
+function ItemEditor({ items,products,update,validation }: { items:EditableItem[]; products:Entry[]; update:(items:EditableItem[]) => void;
+  validation:ReturnType<typeof useFieldErrors> }) {
   function patch(key: string,values: Partial<EditableItem>) {
     update(items.map(item => item.key === key ? { ...item,...values } : item))
   }
-  return <fieldset><legend>Belge kalemleri</legend>
+  return <fieldset className="document-form"><legend>Belge kalemleri</legend>
     {items.map((item,index) => <div className="request-item-editor" key={item.key}>
-      <label>Belge adı {index + 1}<input required maxLength={200} value={item.name} onChange={event => patch(item.key,{ name:event.target.value })} /></label>
+      <div><label>Belge adı {index + 1}<input {...validation.field(item.key)} required pattern=".*\S.*" maxLength={200}
+        data-invalid="Belge adını girin." value={item.name} onChange={event => patch(item.key,{ name:event.target.value })} /></label>
+        {validation.error(item.key)}</div>
       <label>Kapsam {index + 1}<select value={item.productId ?? ''} onChange={event => patch(item.key,{ productId:event.target.value || null })}>
         <option value="">Tesis kapsamı</option>{products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
       </select></label>
@@ -121,6 +147,7 @@ function NewDraft({ options,onExpired }: { options:Options; onExpired:() => void
   const [items,setItems] = useState<EditableItem[]>([])
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
+  const validation = useFieldErrors('draft')
   const facilities = options.facilities.filter(entry => entry.customerId === customer)
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -136,22 +163,23 @@ function NewDraft({ options,onExpired }: { options:Options; onExpired:() => void
       else setError(errorMessage(error))
     } finally { setBusy(false) }
   }
-  return <section className="surface external-card"><h2>Yeni belge talebi</h2>
-    <form onSubmit={event => void create(event)}>
+  return <><Link className="back" to="/panel/talepler">← Talepler</Link>
+    <section className="surface external-card draft-card"><h2>Yeni belge talebi</h2>
+    <form aria-busy={busy} onInvalid={validation.invalid} onSubmit={event => void create(event)}>
       <fieldset disabled={busy} className="request-form"><legend>Talep bilgileri</legend>
-        <label>Müşteri<select required value={customer} onChange={event => { setCustomer(event.target.value); setFacility(''); setItems(items.map(item => ({ ...item,productId:null }))) }}>
+        <div><label>Müşteri<select {...validation.field('customer')} required data-invalid="Bir müşteri seçin." value={customer} onChange={event => { setCustomer(event.target.value); setFacility(''); setItems(items.map(item => ({ ...item,productId:null }))) }}>
           <option value="">Müşteri seçin</option>{options.customers.filter(item => !item.archivedAt).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label>
-        <label>Tesis<select required value={facility} onChange={event => { setFacility(event.target.value); setItems(items.map(item => ({ ...item,productId:null }))) }}>
+        </select></label>{validation.error('customer')}</div>
+        <div><label>Tesis<select {...validation.field('facility')} required data-invalid="Seçilen müşterinin tesisini seçin." value={facility} onChange={event => { setFacility(event.target.value); setItems(items.map(item => ({ ...item,productId:null }))) }}>
           <option value="">Tesis seçin</option>{facilities.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label>
-        <label>Dönem<select required name="period"><option value="">Dönem seçin</option>{options.periods.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>Son tarih<input required name="due" type="date" /></label>
-        <ItemEditor items={items} products={facilities.find(item => item.id === facility)?.products ?? []} update={setItems} />
+        </select></label>{validation.error('facility')}</div>
+        <div><label>Dönem<select {...validation.field('period')} required data-invalid="Bir dönem seçin."><option value="">Dönem seçin</option>{options.periods.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>{validation.error('period')}</div>
+        <div><label>Son tarih<input {...validation.field('due')} required type="date" data-invalid="Geçerli bir son tarih girin." /></label>{validation.error('due')}</div>
       </fieldset>
-      <ErrorText value={error} /><button className="primary" disabled={busy}>Taslak oluştur</button>
+      <ItemEditor items={items} products={facilities.find(item => item.id === facility)?.products ?? []} update={setItems} validation={validation} />
+      <ErrorText value={error} /><div className="actions"><button className="primary" disabled={busy}>{busy ? 'Taslak kaydediliyor…' : 'Taslak oluştur'}</button><Link className="button" to="/panel/talepler">Vazgeç</Link></div>
     </form>
-  </section>
+  </section></>
 }
 
 function RequestDetail({ id,options,onExpired }: { id:string; options:Options; onExpired:() => void }) {
@@ -160,62 +188,81 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
   const request = result?.value
   const [draftItems,setDraftItems] = useState<EditableItem[]>()
   const [email,setEmail] = useState<string>()
-  const [busy,setBusy] = useState(false)
-  const [error,setError] = useState('')
-  const [notice,setNotice] = useState('')
+  const [busy,setBusy] = useState('')
+  const pending = useRef(false)
+  const [feedback,setFeedback] = useState<{ target:'items'|'invitation'; error?:string; notice?:string }>()
+  const itemValidation = useFieldErrors('items')
+  const inviteValidation = useFieldErrors('invite')
   async function action(path: string,method:string,body:object | undefined,success:string) {
-    setBusy(true); setError(''); setNotice('')
+    if (pending.current) return
+    pending.current = true
+    const target = path === 'items' ? 'items' : 'invitation'
+    setBusy(path); setFeedback(undefined)
     try {
       await api('/requests/' + id + '/' + path,body ? json(method,body) : { method })
       setVersion(value => value + 1)
       setDraftItems(undefined)
-      setNotice(success)
+      setFeedback({ target,notice:success })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onExpired()
-      else setError(errorMessage(error))
-    } finally { setBusy(false) }
+      else if (body && target === 'invitation' && error instanceof ApiError && error.status === 400) inviteValidation.set('email',errorMessage(error))
+      else setFeedback({ target,error:errorMessage(error) })
+    } finally { pending.current = false; setBusy('') }
   }
   if (result?.error) return <><ErrorText value={result.error} /><Link to="/panel/talepler">Taleplere dön</Link></>
-  if (!request) return <p role="status">Talep yükleniyor…</p>
+  if (!request) return <StatusPanel loading>Talep yükleniyor…</StatusPanel>
   const invitation = request.invitations[0]
   const currentEmail = email ?? invitation?.email ?? ''
   const draft = request.status === 'draft'
   const products = options.facilities.find(entry => entry.id === request.facilityId)?.products ?? []
   return <><Link className="back" to="/panel/talepler">← Talepler</Link>
-    <section className="surface external-card panel-space">
-      <h2>{request.customer} · {request.facility}</h2>
-      <p className="muted">{request.period} · Son tarih {date(request.dueDate)} · {request.accepted} / {request.itemCount} kabul edildi</p>
-      <div className="badges"><Badge>{requestLabels[request.status]}</Badge>{request.overdue && <Badge>Gecikti</Badge>}</div>
+    <section className="surface external-card panel-space detail-summary">
+      <div className="section-heading"><div><h2>{request.customer}</h2>
+        <p className="muted">{request.facility}</p></div>
+        <div className="badges"><Badge>{requestLabels[request.status]}</Badge>{request.overdue && <Badge>Gecikti</Badge>}</div>
+      </div>
+      <dl className="info-grid"><div><dt>Dönem</dt><dd>{request.period}</dd></div>
+        <div><dt>Son tarih</dt><dd><time dateTime={request.dueDate}>{date(request.dueDate)}</time></dd></div>
+        <div><dt>Kabul edilen kalem</dt><dd className="numeric">{request.accepted} / {request.itemCount}</dd></div>
+        {!request.archived && <div className="summary-action"><a className="button" href="#request-invitation">Davet işlemleri <span aria-hidden="true">↓</span></a></div>}
+      </dl>
       {request.archived && <p className="notice">Arşivlenmiş müşterinin talebi salt okunurdur.</p>}
     </section>
-    <section className="surface external-card panel-space"><h2>Belge kalemleri</h2>
-      {!draftItems && <ul className="internal-items">{request.items.map(item => <li key={item.id}><strong>{item.name}</strong>
-        <small>{item.scope === 'facility' ? 'Tesis kapsamı' : products.find(product => product.id === item.productId)?.name}</small>
-        <Badge>{itemLabel(item.status)}</Badge>{item.reason && <p className="notice">{item.reason}</p>}</li>)}</ul>}
-      {!request.items.length && !draftItems && <p>Henüz belge kalemi yok.</p>}
-      {draft && !request.archived && (draftItems ? <form onSubmit={event => {
+    <div className="live-detail-grid">
+    <section className="surface external-card detail-items">
+      <div className="section-heading"><h2>Belge kalemleri</h2>
+        {draft && !request.archived && !draftItems && <button disabled={!!busy} onClick={() => { itemValidation.clear(); setDraftItems(request.items.map(item => ({ key:item.id,name:item.name,productId:item.productId }))) }}>Kalemleri düzenle</button>}
+      </div>
+      {!draftItems && request.items.length > 0 && <ul className="internal-items">{request.items.map(item => <li key={item.id}><div className="section-heading"><div><strong>{item.name}</strong>
+        <small>{item.scope === 'facility' ? 'Tesis kapsamı' : products.find(product => product.id === item.productId)?.name}</small></div>
+        <Badge>{itemLabel(item.status)}</Badge></div>{item.reason && <p className="notice">{item.reason}</p>}</li>)}</ul>}
+      {!request.items.length && !draftItems && <StatusPanel>Henüz belge kalemi yok.</StatusPanel>}
+      {draft && !request.archived && draftItems && <form aria-busy={busy === 'items'} onInvalid={itemValidation.invalid} onSubmit={event => {
         event.preventDefault(); void action('items','PUT',{ items:itemInput(draftItems) },'Belge kalemleri kaydedildi.')
-      }}><ItemEditor items={draftItems} products={products} update={setDraftItems} />
-        <div className="actions"><button className="primary" disabled={busy}>Kalemleri kaydet</button><button type="button" onClick={() => setDraftItems(undefined)}>Vazgeç</button></div>
-      </form> : <button onClick={() => setDraftItems(request.items.map(item => ({ key:item.id,name:item.name,productId:item.productId })))}>Kalemleri düzenle</button>)}
+      }}><ItemEditor items={draftItems} products={products} update={setDraftItems} validation={itemValidation} />
+        <div className="actions"><button className="primary" disabled={!!busy}>{busy === 'items' ? 'Kaydediliyor…' : 'Kalemleri kaydet'}</button><button type="button" disabled={!!busy} onClick={() => setDraftItems(undefined)}>Vazgeç</button></div>
+      </form>}
+      {feedback?.target === 'items' && <><ErrorText value={feedback.error ?? ''} />{feedback.notice && <p className="success-message" role="status">{feedback.notice}</p>}</>}
     </section>
-    <section className="surface external-card"><h2>Üretici daveti</h2>
-      {invitation && <div className="panel-space">
-        <p>{invitation.email} · {invitation.active ? 'Geçerli' : invitation.revokedAt ? 'İptal edildi' : 'Süresi doldu'}</p>
-        <small>Bitiş {date(invitation.expiresAt)}</small>
-        <p role="status">{invitation.mailStatus ? mailLabels[invitation.mailStatus] : 'Gönderim kaydı yok'}</p>
+    <section id="request-invitation" tabIndex={-1} className="surface external-card invite-card"><h2>Üretici daveti</h2>
+      {invitation && <div className="invite-summary">
+        <div className="section-heading"><strong>{invitation.email}</strong><Badge>{invitation.active ? 'Geçerli' : invitation.revokedAt ? 'İptal edildi' : 'Süresi doldu'}</Badge></div>
+        <dl className="invite-info"><div><dt>Bağlantı bitişi</dt><dd>{date(invitation.expiresAt)}</dd></div>
+          <div><dt>E-posta gönderimi</dt><dd role="status">{invitation.mailStatus ? <Badge>{mailLabels[invitation.mailStatus]}</Badge> : 'Gönderim kaydı yok'}</dd></div></dl>
       </div>}
-      {!request.archived && <form onSubmit={event => {
+      {!request.archived && <form aria-busy={!!busy && busy !== 'items'} onInvalid={inviteValidation.invalid} onSubmit={event => {
         event.preventDefault()
         void action(draft ? 'open' : 'invitation/renew','POST',{ email:currentEmail },'Davet e-postası sıraya alındı.')
       }}>
-        <label>Üretici e-postası<input required type="email" maxLength={254} value={currentEmail} onChange={event => setEmail(event.target.value)} /></label>
-        {draft && !request.items.length && <p>Talebi açmak için önce belge kalemi ekleyin.</p>}
-        <div className="actions"><button className="primary" disabled={busy || !!draftItems || (draft && !request.items.length)}>
-          {draft ? 'Talebi aç ve daveti sıraya al' : invitation ? 'Bağlantıyı yenile' : 'Yeni davet oluştur'}
-        </button>{invitation?.active && <button type="button" disabled={busy} onClick={() => void action('invitation/revoke','POST',undefined,'Davet iptal edildi.')}>Daveti iptal et</button>}</div>
+        <div><label>Üretici e-postası<input {...inviteValidation.field('email')} required type="email" maxLength={254}
+          data-invalid="Geçerli bir üretici e-posta adresi girin." value={currentEmail} onChange={event => setEmail(event.target.value)} /></label>{inviteValidation.error('email')}</div>
+        {draft && !request.items.length && <p className="muted">Talebi açmak için önce belge kalemi ekleyin.</p>}
+        {invitation?.active && <p className="muted">Yenileme veya iptal, mevcut bağlantıyı ve üretici erişimini kapatır.</p>}
+        <div className="actions"><button className="primary" disabled={!!busy || !!draftItems || (draft && !request.items.length)}>
+          {busy === 'open' || busy === 'invitation/renew' ? 'Davet sıraya alınıyor…' : draft ? 'Talebi aç ve daveti sıraya al' : invitation ? 'Bağlantıyı yenile' : 'Yeni davet oluştur'}
+        </button>{invitation?.active && <button className="danger-button" type="button" disabled={!!busy} onClick={() => void action('invitation/revoke','POST',undefined,'Davet iptal edildi.')}>{busy === 'invitation/revoke' ? 'İptal ediliyor…' : 'Daveti iptal et'}</button>}</div>
       </form>}
-      <ErrorText value={error} />{notice && <p role="status">{notice}</p>}
-    </section>
+      {feedback?.target === 'invitation' && <><ErrorText value={feedback.error ?? ''} />{feedback.notice && <p className="success-message" role="status">{feedback.notice}</p>}</>}
+    </section></div>
   </>
 }

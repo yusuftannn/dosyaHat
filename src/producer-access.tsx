@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { api, ApiError, errorMessage, json } from './api'
 import { itemLabel, requestLabels } from './requests'
-import { Badge, date, ErrorText, Heading } from './ui'
+import { Badge, date, ErrorText, Heading, StatusPanel } from './ui'
 
 type View = { verified:false } | { verified:true; request:{
   status:'open'|'completed'; dueDate:string; facility:string; period:string;
@@ -16,12 +16,17 @@ export function ProducerAccess() {
 
 function Access({ token }: { token:string }) {
   const [view,setView] = useState<View>()
-  const [busy,setBusy] = useState(false)
+  const [busy,setBusy] = useState<'request'|'verify'>()
   const [error,setError] = useState('')
   const [closed,setClosed] = useState(!/^[A-Za-z0-9_-]{43}$/.test(token))
   const [initializing,setInitializing] = useState(!closed)
   const [requested,setRequested] = useState(false)
+  const [showCode,setShowCode] = useState(false)
   const [revision,setRevision] = useState(0)
+  const [code,setCode] = useState('')
+  const [codeError,setCodeError] = useState('')
+  const codeInput = useRef<HTMLInputElement>(null)
+  const actionPending = useRef(false)
   function handle(error: unknown) {
     if (error instanceof ApiError && error.status === 404) { setClosed(true); setView(undefined) }
     else setError(errorMessage(error))
@@ -40,56 +45,83 @@ function Access({ token }: { token:string }) {
   },[token,closed,revision])
 
   async function requestCode() {
-    setBusy(true); setError('')
+    if (actionPending.current) return
+    actionPending.current = true
+    setBusy('request'); setError(''); setCodeError('')
     try {
       await api('/producer/code',json('POST',{ token }))
+      setCode('')
       setRequested(true)
+      setShowCode(true)
+      if (showCode) codeInput.current?.focus()
     } catch (error) { handle(error) }
-    finally { setBusy(false) }
+    finally { actionPending.current = false; setBusy(undefined) }
   }
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setBusy(true); setError('')
-    const form = event.currentTarget
+    if (actionPending.current) return
+    if (!/^[0-9]{6}$/.test(code)) {
+      setCodeError('E-postadaki 6 haneli kodu girin.')
+      codeInput.current?.focus()
+      return
+    }
+    actionPending.current = true
+    setBusy('verify'); setError(''); setCodeError('')
     try {
-      await api('/producer/verify',json('POST',{ token,code:new FormData(form).get('code') }))
-      form.reset()
+      await api('/producer/verify',json('POST',{ token,code }))
+      setCode('')
       setInitializing(true)
       setRevision(value => value + 1)
-    } catch (error) { handle(error) }
-    finally { setBusy(false) }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setCodeError(error.message)
+        codeInput.current?.focus()
+      } else handle(error)
+    } finally { actionPending.current = false; setBusy(undefined) }
   }
+  useEffect(() => { if (showCode) codeInput.current?.focus() },[showCode])
   const request = view?.verified ? view.request : undefined
-  return <main className="external">
-    <span className="external-brand">DosyaHat</span>
-    <Heading title="Belge talebi" />
-    {closed ? <p className="surface external-card" role="alert">Bağlantı geçersiz veya erişim kapalı. Danışmanınızdan yeni davet isteyin.</p>
-      : initializing ? <p role="status">Talep yükleniyor…</p>
+  return <main className={'external producer-page' + (!request ? ' auth-page' : '')}>
+    <span className="external-brand"><span className="brand-mark" aria-hidden="true">D</span> DosyaHat</span>
+    <Heading title={request ? 'Belge talebi' : closed ? 'Davet bağlantısı' : 'E-posta doğrulaması'} />
+    {closed ? <section className="surface external-card closed-card" role="alert">
+      <h2>Erişim kapalı</h2><p>Bağlantı geçersiz, iptal edilmiş veya süresi dolmuş olabilir. Danışmanınızdan yeni davet isteyin.</p>
+    </section>
+      : initializing ? <section className="surface"><StatusPanel loading>Talep yükleniyor…</StatusPanel></section>
         : request ? <>
-          <section className="surface request-meta" aria-label="Talep bilgileri">
-            <div><small>Tesis</small><strong>{request.facility}</strong></div>
-            <div><small>Dönem</small><strong>{request.period}</strong></div>
-            <div><small>Son tarih</small><strong>{date(request.dueDate)}</strong></div>
-            <Badge>{requestLabels[request.status]}</Badge>
+          <section className="surface external-card detail-summary panel-space" aria-label="Talep bilgileri">
+            <div className="section-heading"><div><small>Tesis</small><h2>{request.facility}</h2></div>
+              <Badge>{requestLabels[request.status]}</Badge></div>
+            <dl className="info-grid"><div><dt>Dönem</dt><dd>{request.period}</dd></div>
+              <div><dt>Son tarih</dt><dd><time dateTime={request.dueDate}>{date(request.dueDate)}</time></dd></div></dl>
           </section>
-          <div className="upload-list">{request.items.map((item,index) => <section className="surface upload-card" key={index}>
-            <div className="version-title"><h2>{item.name}</h2><Badge>{itemLabel(item.status)}</Badge></div>
+          <section className="surface external-card producer-items"><h2>Belge kalemleri</h2>
+          {request.items.length === 0 && <StatusPanel>Bu talepte belge kalemi yok.</StatusPanel>}
+          <ul className="internal-items">{request.items.map((item,index) => <li key={index}>
+            <div className="section-heading"><h3>{item.name}</h3><Badge>{itemLabel(item.status)}</Badge></div>
             <p className="muted">{item.scope === 'facility' ? 'Tesis kapsamı' : item.product}</p>
             {item.reason && <p className="notice"><strong>Revizyon gerekçesi</strong><br />{item.reason}</p>}
-          </section>)}</div>
-        </> : <section className="surface external-card">
-          <h2>E-posta doğrulaması</h2>
-          {view ? <>
-            <p className="panel-space">Kod, davette kayıtlı adrese gönderilir.</p>
-            <button className={requested ? '' : 'primary'} disabled={busy} onClick={() => void requestCode()}>
-              {requested ? 'Yeni kod iste' : 'Doğrulama kodu iste'}
-            </button>
-            {requested && <p role="status">Kod e-postası sıraya alındı.</p>}
-            <form onSubmit={event => void verify(event)}>
-              <label>Doğrulama kodu<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
-              <button className="primary" disabled={busy}>Doğrula</button>
-            </form>
-          </> : <button onClick={() => { setError(''); setInitializing(true); setRevision(value => value + 1) }}>Tekrar dene</button>}
+          </li>)}</ul></section>
+        </> : <section className="surface external-card verification-card" aria-busy={!!busy}>
+          {!view ? <button onClick={() => { setError(''); setInitializing(true); setRevision(value => value + 1) }}>Tekrar dene</button>
+            : showCode ? <>
+              {requested && <p className="success-message" role="status">Kod e-postası sıraya alındı.</p>}
+              <form noValidate onSubmit={event => void verify(event)}>
+                <label>Doğrulama kodu<input ref={codeInput} className="code-input" name="code" inputMode="numeric" autoComplete="one-time-code"
+                  aria-invalid={!!codeError} aria-describedby={codeError ? 'code-help code-error' : 'code-help'} value={code}
+                  onChange={event => { setCode(event.target.value.replace(/\D/g,'').slice(0,6)); setCodeError('') }} /></label>
+                <small id="code-help">E-postadaki 6 haneli kodu girin veya yapıştırın.</small>
+                {codeError && <p className="field-error" id="code-error" role="alert">{codeError}</p>}
+                <button className="primary" disabled={!!busy}>{busy === 'verify' ? 'Doğrulanıyor…' : 'Doğrula'}</button>
+              </form>
+              <button className="text-button" disabled={!!busy} onClick={() => void requestCode()}>{busy === 'request' ? 'Kod isteniyor…' : 'Yeni kod iste'}</button>
+            </> : <>
+              <p className="muted">Belge talebini açmak için davette kayıtlı e-posta adresine doğrulama kodu isteyin.</p>
+              <button className="primary" disabled={!!busy} onClick={() => void requestCode()}>
+                {busy === 'request' ? 'Kod isteniyor…' : 'Doğrulama kodu iste'}
+              </button>
+              <button className="text-button" disabled={!!busy} onClick={() => setShowCode(true)}>Kodum var</button>
+            </>}
           <ErrorText value={error} />
         </section>}
   </main>

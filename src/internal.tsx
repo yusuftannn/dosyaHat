@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link, Navigate, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { Badge, ErrorText, Heading } from './ui'
+import { Link, Navigate, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
+import { Badge, ErrorText, Heading, Sidebar, StatusPanel, useFieldErrors } from './ui'
 import { api, ApiError, errorMessage, json } from './api'
 import { InternalRequests } from './requests'
 
@@ -14,6 +14,7 @@ export function Login() {
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const validation = useFieldErrors('login')
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
@@ -30,14 +31,14 @@ export function Login() {
       setBusy(false)
     }
   }
-  return <main className="external">
-    <Link to="/giris" className="external-brand">DosyaHat</Link>
+  return <main className="external auth-page">
+    <Link to="/giris" className="external-brand"><span className="brand-mark" aria-hidden="true">D</span> DosyaHat</Link>
     <Heading title="Danışmanlık ekibi girişi" />
     <section className="surface external-card">
       {location.state?.expired && <p className="notice" role="status">Oturum bulunamadı veya süresi doldu. Yeniden giriş yapın.</p>}
-      <form onSubmit={event => void submit(event)}>
-        <label>E-posta<input name="email" type="email" autoComplete="username" required maxLength={254} /></label>
-        <label>Parola<input name="password" type="password" autoComplete="current-password" required maxLength={128} /></label>
+      <form aria-busy={busy} onInvalid={validation.invalid} onSubmit={event => void submit(event)}>
+        <div><label>E-posta<input {...validation.field('email')} type="email" autoComplete="username" required maxLength={254} data-invalid="Geçerli bir e-posta adresi girin." /></label>{validation.error('email')}</div>
+        <div><label>Parola<input {...validation.field('password')} type="password" autoComplete="current-password" required maxLength={128} data-invalid="Parolanızı girin." /></label>{validation.error('password')}</div>
         <ErrorText value={error} />
         <button className="primary" disabled={busy}>{busy ? 'Giriş yapılıyor…' : 'Giriş yap'}</button>
       </form>
@@ -100,10 +101,10 @@ export function InternalPanel() {
   if (expired) return <Navigate to="/giris" replace state={{ expired: true }} />
   const active = session?.activeWorkspace
   return <div className="layout">
-    <aside className="sidebar">
-      <Link to="/panel" className="brand"><span aria-hidden="true">D</span> DosyaHat</Link>
-      <nav aria-label="Danışmanlık paneli"><Link to="/panel">Müşteri portföyü</Link><Link to="/panel/talepler">Talepler</Link></nav>
-    </aside>
+    <Sidebar label="Danışmanlık paneli" brand={<Link to="/panel" className="brand"><span aria-hidden="true">D</span> DosyaHat</Link>}>
+      <NavLink to="/panel" end className={({ isActive }) => isActive || detail ? "active" : ""}>Müşteri portföyü</NavLink>
+      <NavLink to="/panel/talepler">Talepler</NavLink>
+    </Sidebar>
     <main>
       <Heading title={active ? requests ? 'Belge talepleri' : 'Müşteri portföyü' : 'Çalışma alanı'} context={active
         ? active.name + ' · ' + (active.role === 'admin' ? 'Danışmanlık firması yöneticisi' : 'Danışman') : undefined}>
@@ -118,7 +119,7 @@ export function InternalPanel() {
         </select></label> : <p>Bu hesaba atanmış çalışma alanı yok.</p>}
       </section>}
       <ErrorText value={error} />
-      {initializing || busy ? <p role="status">Oturum yükleniyor…</p>
+      {initializing || busy ? <StatusPanel loading>Oturum yükleniyor…</StatusPanel>
         : !session ? <button onClick={() => { setError(''); setInitializing(true); setReload(value => value + 1) }}>Tekrar dene</button>
           : active && (requests ? <InternalRequests key={active.id + ':' + portfolioKey} onExpired={expire} />
             : <PortfolioData key={active.id + ':' + portfolioKey} customerId={detail?.params.id} onExpired={expire} />)}
@@ -143,13 +144,13 @@ function PortfolioData({ customerId, onExpired }: { customerId?: string; onExpir
         <label>Müşteri adı<input value={search} onChange={event => setSearch(event.target.value)} maxLength={120} /></label>
         <button>Ara</button>
       </form>}
-    <Results key={target + ':' + retry} target={target} detail={!!customerId} page={page}
+    <Results key={target + ':' + retry} target={target} detail={!!customerId} searched={!!appliedSearch} page={page}
       setPage={setPage} retry={() => setRetry(value => value + 1)} onExpired={onExpired} />
   </>
 }
 
-function Results({ target, detail, page, setPage, retry, onExpired }: {
-  target: string; detail: boolean; page: number; setPage: (page: number) => void; retry: () => void; onExpired: () => void
+function Results({ target, detail, searched, page, setPage, retry, onExpired }: {
+  target: string; detail: boolean; searched: boolean; page: number; setPage: (page: number) => void; retry: () => void; onExpired: () => void
 }) {
   const [data, setData] = useState<Customer | CustomerPage>()
   const [error, setError] = useState('')
@@ -166,7 +167,7 @@ function Results({ target, detail, page, setPage, retry, onExpired }: {
   }, [target, onExpired])
 
   if (error) return <><ErrorText value={error} /><button onClick={retry}>Tekrar dene</button></>
-  if (!data) return <p role="status">Müşteriler yükleniyor…</p>
+  if (!data) return <StatusPanel loading>Müşteriler yükleniyor…</StatusPanel>
   if (detail && 'name' in data) return <section className="surface external-card">
     <h2>{data.name}</h2><Badge>{data.archivedAt ? 'Arşivde' : 'Aktif'}</Badge>
   </section>
@@ -178,7 +179,7 @@ function Results({ target, detail, page, setPage, retry, onExpired }: {
         <td data-label="Müşteri"><Link to={'/panel/musteri/' + customer.id}>{customer.name}</Link></td>
         <td data-label="Durum"><Badge>{customer.archivedAt ? 'Arşivde' : 'Aktif'}</Badge></td>
       </tr>)}</tbody>
-    </table> : <p className="empty">Görüntülenecek müşteri yok.</p>}
+    </table> : <StatusPanel>{searched ? "Aramanıza uygun müşteri bulunamadı." : "Henüz görüntülenecek müşteri yok."}</StatusPanel>}
     {data.total > 25 && <div className="actions panel-pagination">
       <button onClick={() => setPage(page - 1)} disabled={page === 1}>Önceki</button>
       <span>{page} / {Math.ceil(data.total / 25)}</span>

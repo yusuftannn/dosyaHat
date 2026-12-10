@@ -13,32 +13,28 @@ import {
 import { seed, type Demo } from "./demo";
 import { Portfolio, RequestList, RequestDetail } from "./work";
 import { Producer, Recipient, Packages } from "./sharing";
-import { DemoContext, useDemo } from "./ui";
+import { DemoContext, Sidebar, useDemo } from "./ui";
 import { InternalPanel, Login } from "./internal";
 import { ProducerAccess } from "./producer-access";
 import "@fontsource-variable/instrument-sans";
 import "./style.css";
 
 function Layout() {
+  const location = useLocation();
   return (
     <div className="layout">
-      <aside className="sidebar">
-        <Link to="/talepler" className="brand">
-          <span aria-hidden="true">D</span> DosyaHat
-        </Link>
-        <div className="workspace">Marmara Karbon</div>
-        <nav aria-label="Çalışma alanı">
-          <NavLink to="/portfoy">Müşteri portföyü</NavLink>
-          <NavLink to="/talepler">Talepler</NavLink>
-          <NavLink to="/paketler">Teslim paketleri</NavLink>
-        </nav>
-        <div className="account">
+      <Sidebar label="Çalışma alanı" brand={<Link to="/talepler" className="brand">
+        <span aria-hidden="true">D</span> DosyaHat
+      </Link>} footer={<div className="account">
           <span aria-hidden="true">MK</span>
           <div>
             Marmara Karbon<small>Danışmanlık firması yöneticisi</small>
           </div>
-        </div>
-      </aside>
+        </div>}>
+        <NavLink to="/portfoy">Müşteri portföyü</NavLink>
+        <NavLink to="/talepler" className={({ isActive }) => isActive || location.pathname === "/" ? "active" : ""}>Talepler</NavLink>
+        <NavLink to="/paketler">Teslim paketleri</NavLink>
+      </Sidebar>
       <main>
         <Outlet />
       </main>
