@@ -7,6 +7,8 @@ import { checkPassword, hashPassword, normalizeEmail, validEmail, validId } from
 import { customerDetail, listCustomers } from './portfolio.js'
 import { RequestError } from './request-data.js'
 import { registerRequestRoutes } from './request-routes.js'
+import { registerFileRoutes } from './file-routes.js'
+import type { FileServices } from './file-transfer.js'
 
 const cookieName = 'dosyahat_session'
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -24,7 +26,7 @@ function sessionDigest(request: FastifyRequest) {
   return token && tokenPattern.test(token) ? digest(token) : null
 }
 
-export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, config: Config) {
+export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, config: Config, uploads: pg.Pool, files?: FileServices) {
   await app.register(cookie)
   const cookieOptions = { path: cookiePath, httpOnly: true, sameSite: 'lax' as const, secure: config.origin.startsWith('https:') }
   const dummyHash = await hashPassword(randomBytes(32).toString('hex'))
@@ -160,5 +162,6 @@ export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, c
       return fail(request, reply, 404, 'customer_not_found', 'Müşteri bulunamadı.')
     })
     registerRequestRoutes(routes,pool,config,readSession,config.mailPayloadKey)
+    registerFileRoutes(routes,pool,uploads,readSession,files)
   }, { prefix: '/api' })
 }

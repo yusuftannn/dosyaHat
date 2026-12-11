@@ -3,8 +3,16 @@ import Fastify, { LogController } from 'fastify'
 import pg from 'pg'
 import type { Config } from './config.js'
 import { registerInternalApi } from './internal-api.js'
+import { createScanner } from './clamav.js'
+import type { FileServices } from './file-transfer.js'
+import { createStorage } from './storage.js'
 
-export function createApp(config: Config) {
+function defaultFiles(): FileServices | undefined {
+  const store = createStorage()
+  return store && { store,scan:createScanner() }
+}
+
+export function createApp(config: Config, files = defaultFiles()) {
   const app = Fastify({
     logger: config.environment !== 'test',
     genReqId: () => randomUUID(),
@@ -20,7 +28,12 @@ export function createApp(config: Config) {
     max: 5,
   })
   pool.on('error', () => app.log.warn('Boştaki PostgreSQL bağlantısı kesildi.'))
-  app.addHook('onClose', async () => { await pool.end() })
+  const uploads = new pg.Pool({ connectionString:config.databaseUrl, max:4, connectionTimeoutMillis:1500, statement_timeout:4500 })
+  uploads.on('error', () => app.log.warn('Yükleme veritabanı bağlantısı kesildi.'))
+  app.addHook('onClose', async () => {
+    await Promise.all([pool.end(),uploads.end()])
+    files?.store.close?.()
+  })
   app.addHook('onSend', async (request, reply, payload) => {
     reply.header('x-request-id', request.id)
     return payload
@@ -41,9 +54,7 @@ export function createApp(config: Config) {
           method: request.method,
           route: request.routeOptions.url,
           exception: {
-            message: error.message,
             code: 'code' in error && typeof error.code === 'string' ? error.code : undefined,
-            stack: error.stack,
           },
         }, 'Beklenmeyen istek hatası.')
       } else {
@@ -69,6 +80,6 @@ export function createApp(config: Config) {
       })
     }
   })
-  app.register(async scope => registerInternalApi(scope, pool, config))
+  app.register(async scope => registerInternalApi(scope, pool, config, uploads, files))
   return app
 }

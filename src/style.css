@@ -667,3 +667,8 @@ legend { font-weight: 700; padding-inline: 5px; }
   .request-item-editor { grid-template-columns: minmax(0, 1fr); }
   .request-item-editor > button { margin-top: 0; justify-self: start; }
 }
+.file-upload, .versions { display: grid; gap: 8px; margin-block: 12px; }
+.file-upload > button, .version-entry > button { justify-self: start; }
+.file-name { overflow-wrap: anywhere; }
+.version-entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--control-radius); margin-block: 6px; }
+.version-entry > button { margin-block-start: 8px; }

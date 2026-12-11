@@ -90,7 +90,11 @@ export async function requestDetail(db: Database, actor: Actor, id: string) {
     WITH visible AS (${visibleCustomers})
     SELECT ${columns},
       coalesce((SELECT json_agg(i ORDER BY i.created_at, i.id) FROM (
-        SELECT d.id,d.name,d.product_id AS "productId", d.scope, d.created_at, review_status AS status, revision_reason AS reason
+        SELECT d.id,d.name,d.product_id AS "productId", d.scope, d.created_at, review_status AS status, revision_reason AS reason,
+          coalesce((SELECT json_agg(json_build_object('id',v.id,'number',v.version_number,'name',v.file_name,
+            'size',v.size_bytes,'createdAt',v.created_at,'status',v.review_status,'reason',v.revision_reason)
+            ORDER BY v.version_number DESC) FROM file_versions v
+            WHERE (v.workspace_id,v.request_id,v.item_id) = (d.workspace_id,d.request_id,d.id)), '[]') AS versions
         FROM document_items d ${latestReview} WHERE (d.workspace_id,d.request_id) = (r.workspace_id,r.id)
       ) i), '[]') AS items,
       coalesce((SELECT json_agg(i ORDER BY i."createdAt" DESC, i.id) FROM (

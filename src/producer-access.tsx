@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { api, ApiError, errorMessage, json } from './api'
-import { itemLabel, requestLabels } from './requests'
+import { itemLabel, requestLabels } from './request-status'
 import { Badge, date, ErrorText, Heading, StatusPanel } from './ui'
+import { FileUpload } from './file-upload'
 
 type View = { verified:false } | { verified:true; request:{
   status:'open'|'completed'; dueDate:string; facility:string; period:string;
-  items: { name:string; scope:'facility'|'product'; product:string|null; status:string|null; reason:string|null }[];
+  items: { id:string; name:string; scope:'facility'|'product'; product:string|null; status:string|null; reason:string|null }[];
 } }
 
 export function ProducerAccess() {
@@ -35,7 +36,13 @@ function Access({ token }: { token:string }) {
     if (closed) return
     const controller = new AbortController()
     api<View>('/producer/view',{ ...json('POST',{ token }),signal:controller.signal }).then(data => {
-      if (!controller.signal.aborted) setView(data)
+      if (controller.signal.aborted) return
+      if (data.verified && data.request.items.some(item => typeof item.id !== 'string' || !item.id)) {
+        setView(undefined)
+        setError('Belge kalemleri yüklenemedi. Tekrar deneyin.')
+        return
+      }
+      setView(data)
     }).catch(error => {
       if (!controller.signal.aborted) handle(error)
     }).finally(() => {
@@ -97,10 +104,12 @@ function Access({ token }: { token:string }) {
           </section>
           <section className="surface external-card producer-items"><h2>Belge kalemleri</h2>
           {request.items.length === 0 && <StatusPanel>Bu talepte belge kalemi yok.</StatusPanel>}
-          <ul className="internal-items">{request.items.map((item,index) => <li key={index}>
+          <ul className="internal-items">{request.items.map(item => <li key={item.id}>
             <div className="section-heading"><h3>{item.name}</h3><Badge>{itemLabel(item.status)}</Badge></div>
             <p className="muted">{item.scope === 'facility' ? 'Tesis kapsamı' : item.product}</p>
             {item.reason && <p className="notice"><strong>Revizyon gerekçesi</strong><br />{item.reason}</p>}
+            <FileUpload token={token} item={item.id}
+              onSaved={() => setRevision(value => value + 1)} onAccessChanged={() => setRevision(value => value + 1)} />
           </li>)}</ul></section>
         </> : <section className="surface external-card verification-card" aria-busy={!!busy}>
           {!view ? <button onClick={() => { setError(''); setInitializing(true); setRevision(value => value + 1) }}>Tekrar dene</button>

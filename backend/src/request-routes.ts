@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type pg from 'pg'
 import type { Config } from './config.js'
 import { normalizeEmail, validEmail, validId } from './credentials.js'
-import { issueCode, manageInvitation, producerView, verifyCode } from './invitations.js'
+import { issueCode, manageInvitation, producerCookie, producerSession, producerView, verifyCode } from './invitations.js'
 import { tokenPattern } from './mail-crypto.js'
 import { createDraft, editDraft, missingRequest, requestDetail, requestList, requestOptions, RequestError, type Actor, type ItemInput, type RequestInput } from './request-data.js'
 
@@ -65,14 +65,9 @@ export function registerRequestRoutes(app: FastifyInstance, pool: pg.Pool, confi
     return reply.code(204).send()
   })
 
-  const cookie = 'dosyahat_producer'
-  const prior = (req: FastifyRequest) => {
-    const value = req.cookies[cookie]
-    return value && tokenPattern.test(value) ? value : undefined
-  }
   const tokenBody = { body:{ type:'object',required:['token'],properties:{ token } } }
   app.post<{ Body:{ token:string } }>('/producer/view',{ schema:tokenBody },
-    req => producerView(pool,req.body.token,prior(req)))
+    req => producerView(pool,req.body.token,producerSession(req)))
   app.post<{ Body:{ token:string } }>('/producer/code',{ schema:tokenBody },async (req,reply) => {
     await issueCode(pool,req.body.token,configuredKey())
     return reply.code(202).send({ status:'queued' })
@@ -80,9 +75,9 @@ export function registerRequestRoutes(app: FastifyInstance, pool: pg.Pool, confi
   app.post<{ Body:{ token:string; code:string } }>('/producer/verify',{
     schema:{ body:{ type:'object',required:['token','code'],properties:{ token,code:{ type:'string',pattern:'^[0-9]{6}$' } } } },
   }, async (req,reply:FastifyReply) => {
-    const session = await verifyCode(pool,req.body.token,req.body.code,configuredKey(),prior(req))
+    const session = await verifyCode(pool,req.body.token,req.body.code,configuredKey(),producerSession(req))
     if (!session) throw new RequestError(401,'invalid_code','Kod geçersiz veya süresi dolmuş.')
-    return reply.setCookie(cookie,session.token,{ path:'/api/producer',httpOnly:true,sameSite:'lax',
+    return reply.setCookie(producerCookie,session.token,{ path:'/api/producer',httpOnly:true,sameSite:'lax',
       secure:config.origin.startsWith('https:'),expires:session.expires }).code(204).send()
   })
 }

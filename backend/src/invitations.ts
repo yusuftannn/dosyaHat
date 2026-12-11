@@ -1,14 +1,23 @@
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import type pg from 'pg'
-import { codeDigest, opaqueToken, seal, tokenDigest } from './mail-crypto.js'
+import { codeDigest, opaqueToken, seal, tokenDigest, tokenPattern } from './mail-crypto.js'
+import type { FastifyRequest } from 'fastify'
 import { audit, latestReview, lockRequest, RequestError, transaction, type Actor, type Database } from './request-data.js'
 
+export const producerAccess = `i.kind = 'producer' AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
+  AND c.archived_at IS NULL AND r.status IN ('open','completed')`
+export const producerSessionJoin = `JOIN producer_sessions s ON (s.workspace_id,s.invitation_id) = (i.workspace_id,i.id)`
+export const producerSessionScope = `i.token_digest = $1 AND s.token_digest = $2 AND s.expires_at > clock_timestamp()`
+export const producerCookie = 'dosyahat_producer'
+export function producerSession(request: FastifyRequest) {
+  const token = request.cookies[producerCookie]
+  return token && tokenPattern.test(token) ? token : undefined
+}
 export const activeInvitation = `
   FROM invitations i
   JOIN requests r ON (r.workspace_id,r.id) = (i.workspace_id,i.request_id)
   JOIN customers c ON (c.workspace_id,c.id) = (r.workspace_id,r.customer_id)
-  WHERE i.kind = 'producer' AND i.revoked_at IS NULL AND i.expires_at > now()
-    AND c.archived_at IS NULL AND r.status IN ('open','completed')
+  WHERE ${producerAccess}
 `
 
 export function manageInvitation(pool: pg.Pool, actor: Actor, id: string, action: 'open' | 'renew' | 'revoke', email: string, key?: Buffer) {
@@ -119,7 +128,7 @@ export async function producerView(db: Database, token: string, session?: string
   const { rows: [request] } = await db.query(`
     SELECT r.status,r.due_date::text AS "dueDate",f.name AS facility,p.name AS period,
       coalesce((SELECT json_agg(fields ORDER BY fields.name) FROM (
-        SELECT d.name,d.scope,fp.name AS product, review_status AS status, revision_reason AS reason
+        SELECT d.id,d.name,d.scope,fp.name AS product, review_status AS status, revision_reason AS reason
         FROM document_items d ${latestReview} LEFT JOIN facility_products fp
           ON (fp.workspace_id,fp.facility_id,fp.id) = (d.workspace_id,d.facility_id,d.product_id)
         WHERE (d.workspace_id,d.request_id) = (r.workspace_id,r.id)
@@ -129,9 +138,8 @@ export async function producerView(db: Database, token: string, session?: string
     JOIN customers c ON (c.workspace_id,c.id) = (r.workspace_id,r.customer_id)
     JOIN facilities f ON (f.workspace_id,f.id) = (r.workspace_id,r.facility_id)
     JOIN reporting_periods p ON (p.workspace_id,p.id) = (r.workspace_id,r.period_id)
-    JOIN producer_sessions s ON (s.workspace_id,s.invitation_id) = (i.workspace_id,i.id)
-    WHERE i.token_digest = $1 AND i.kind = 'producer' AND i.revoked_at IS NULL AND i.expires_at > now()
-      AND c.archived_at IS NULL AND r.status IN ('open','completed') AND s.token_digest = $2 AND s.expires_at > now()
+    ${producerSessionJoin}
+    WHERE ${producerAccess} AND ${producerSessionScope}
   `,[tokenDigest(token),tokenDigest(session)])
   return request ? { verified:true, request } : { verified:false }
 }

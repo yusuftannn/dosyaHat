@@ -3,6 +3,8 @@ import nodemailer from 'nodemailer'
 import pg from 'pg'
 import { readConfig } from './config.js'
 import { deliverNext, scheduleReminders } from './mail-outbox.js'
+import { cleanupUploads } from './file-transfer.js'
+import { createStorage } from './storage.js'
 
 async function main() {
   const config = readConfig()
@@ -13,6 +15,7 @@ async function main() {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('SMTP_PORT geçersiz.')
   const transport = nodemailer.createTransport({ host,port,secure:false,connectionTimeout:3000,greetingTimeout:3000,socketTimeout:4000 })
   const pool = new pg.Pool({ connectionString:config.databaseUrl,connectionTimeoutMillis:1000,max:2 })
+  const store = createStorage()
   pool.on('error',() => console.warn('E-posta çalışanının DB bağlantısı kesildi.'))
   let stopping = false
   const stop = () => { stopping = true }
@@ -25,6 +28,7 @@ async function main() {
         if (Date.now() >= nextSchedule) {
           await scheduleReminders(pool)
           nextSchedule = Date.now() + 60_000
+          if (store) await cleanupUploads(pool,store).catch(() => console.warn('Depolama temizliği daha sonra tekrar denenecek.'))
         }
         const processed = await deliverNext(pool,key,config.origin,async mail => {
           const result = await transport.sendMail({ from:'DosyaHat <dosyahat@example.invalid>',...mail })
@@ -38,6 +42,7 @@ async function main() {
     }
   } finally {
     transport.close()
+    store?.close()
     await pool.end()
   }
 }

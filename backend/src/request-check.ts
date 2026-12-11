@@ -177,6 +177,8 @@ export async function verifyProducerRequests(t: TestContext, db: pg.Client, data
       assert.equal(visible.facility,'Gebze')
       assert.deepEqual(visible.items.map((item: { name:string }) => item.name),['Elektrik tüketimi','Profil üretimi'])
       assert.equal(visible.customer,undefined)
+      const { rows: expectedItems } = await db.query('SELECT id FROM document_items WHERE request_id = $1 ORDER BY name',[request])
+      assert.deepEqual(visible.items.map((item: { id:string }) => item.id),expectedItems.map(item => item.id))
       assert.equal((await call('/requests','GET',undefined,outerCookie)).status,401)
       await makeOpened()
       await deliver()

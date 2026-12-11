@@ -25,9 +25,19 @@ services:
       API_PORT: 3001
       APP_ORIGIN: "${APP_ORIGIN:-http://localhost:5173}"
       MAIL_PAYLOAD_KEY: "${MAIL_PAYLOAD_KEY:-}"
+      S3_ENDPOINT: "${S3_ENDPOINT:-http://storage:8333}"
+      S3_BUCKET: "${S3_BUCKET:-dosyahat-files}"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+      S3_FORCE_PATH_STYLE: "${S3_FORCE_PATH_STYLE:-true}"
+      CLAMD_HOST: "${CLAMD_HOST:-scanner}"
+      CLAMD_PORT: "${CLAMD_PORT:-3310}"
       DATABASE_URL: "postgresql://dosyahat:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/dosyahat"
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
+    tmpfs:
+      - /tmp:mode=1777,size=160m
     depends_on:
       db:
         condition: service_healthy
@@ -36,6 +46,21 @@ services:
     image: axllent/mailpit:v1.27.8
     ports:
       - "127.0.0.1:${MAILPIT_WEB_PORT:-8025}:8025"
+
+  storage:
+    image: chrislusf/seaweedfs:4.22
+    command: ["mini","-dir=/data","-ip.bind=0.0.0.0"]
+    environment:
+      AWS_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}"
+      AWS_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}"
+      S3_BUCKET: "${S3_BUCKET:-dosyahat-files}"
+    volumes:
+      - object_data:/data
+
+  scanner:
+    image: clamav/clamav:1.4.3
+    volumes:
+      - clamav_data:/var/lib/clamav
 
   worker:
     build: *backend-build
@@ -47,6 +72,12 @@ services:
       MAIL_PAYLOAD_KEY: "${MAIL_PAYLOAD_KEY:-}"
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
+      S3_ENDPOINT: "${S3_ENDPOINT:-http://storage:8333}"
+      S3_BUCKET: "${S3_BUCKET:-dosyahat-files}"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+      S3_FORCE_PATH_STYLE: "${S3_FORCE_PATH_STYLE:-true}"
     depends_on:
       db:
         condition: service_healthy
@@ -55,3 +86,5 @@ services:
 
 volumes:
   postgres_data:
+  object_data:
+  clamav_data:

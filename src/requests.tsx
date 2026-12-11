@@ -2,20 +2,19 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessage, json } from './api'
 import { Badge, date, ErrorText, StatusPanel, useFieldErrors } from './ui'
+import { VersionHistory, type FileVersion } from './version-history'
+import { itemLabel, requestLabels } from './request-status'
 
 type Entry = { id:string; name:string }
 type Options = { customers:(Entry & { archivedAt:string | null })[];
   facilities:(Entry & { customerId:string; products:Entry[] })[]; periods:Entry[] }
 type Row = { id:string; customer:string; facility:string; facilityId:string; period:string; dueDate:string;
   status:'draft'|'open'|'completed'; archived:boolean; overdue:boolean; accepted:number; itemCount:number }
-type Item = { id:string; name:string; scope:'facility'|'product'; productId:string | null; status:string | null; reason:string | null }
+type Item = { id:string; name:string; scope:'facility'|'product'; productId:string | null; status:string | null; reason:string | null; versions?:FileVersion[] | null }
 type Invitation = { id:string; email:string; active:boolean; revokedAt:string | null; expiresAt:string;
   mailStatus:'queued'|'sent'|'failed'|'cancelled'|null }
 type Detail = Row & { items:Item[]; invitations:Invitation[] }
 type EditableItem = { key:string; name:string; productId:string | null }
-export const requestLabels = { draft:'Taslak',open:'Açık',completed:'Tamamlandı' }
-const itemLabels: Record<string, string> = { accepted:'Kabul edildi',in_review:'İncelemede',revision_requested:'Revizyon istendi' }
-export const itemLabel = (status: string | null) => itemLabels[status ?? ''] ?? 'Bekliyor'
 const mailLabels = { queued:'Sırada',sent:'SMTP’ye iletildi',failed:'Gönderilemedi',cancelled:'Gönderim iptal edildi' }
 const emptyItem = (): EditableItem => ({ key:crypto.randomUUID(),name:'',productId:null })
 
@@ -235,7 +234,7 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
       </div>
       {!draftItems && request.items.length > 0 && <ul className="internal-items">{request.items.map(item => <li key={item.id}><div className="section-heading"><div><strong>{item.name}</strong>
         <small>{item.scope === 'facility' ? 'Tesis kapsamı' : products.find(product => product.id === item.productId)?.name}</small></div>
-        <Badge>{itemLabel(item.status)}</Badge></div>{item.reason && <p className="notice">{item.reason}</p>}</li>)}</ul>}
+        <Badge>{itemLabel(item.status)}</Badge></div><VersionHistory request={request.id} versions={item.versions} /></li>)}</ul>}
       {!request.items.length && !draftItems && <StatusPanel>Henüz belge kalemi yok.</StatusPanel>}
       {draft && !request.archived && draftItems && <form aria-busy={busy === 'items'} onInvalid={itemValidation.invalid} onSubmit={event => {
         event.preventDefault(); void action('items','PUT',{ items:itemInput(draftItems) },'Belge kalemleri kaydedildi.')
