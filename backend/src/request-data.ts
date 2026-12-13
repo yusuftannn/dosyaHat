@@ -5,6 +5,10 @@ export type Actor = { user_id: string; workspace_id: string }
 export type Database = pg.Pool | pg.PoolClient
 export type ItemInput = { name: string; productId?: string | null }
 export type RequestInput = { customerId: string; facilityId: string; periodId: string; dueDate: string; items: ItemInput[] }
+export type RequestListFilter = {
+  customer?: string; period?: string; status?: string; page?: number
+  overdue?: 'true'; sort?: 'due-asc' | 'due-desc'
+}
 
 export class RequestError extends Error {
   constructor(readonly statusCode: number, readonly code: string, message: string) { super(message) }
@@ -36,11 +40,12 @@ export const latestReview = `
   ) current_version ON true
 `
 
+const overdue = "r.status = 'open' AND r.due_date < (now() AT TIME ZONE 'Europe/Istanbul')::date"
 const columns = `
   r.id, r.customer_id AS "customerId", r.facility_id AS "facilityId", r.period_id AS "periodId",
   c.name AS customer, c."archivedAt" IS NOT NULL AS archived, f.name AS facility, p.name AS period,
   r.due_date::text AS "dueDate", r.status,
-  r.status = 'open' AND r.due_date < (now() AT TIME ZONE 'Europe/Istanbul')::date AS overdue,
+  ${overdue} AS overdue,
   counts.accepted, counts.total AS "itemCount"
 `
 const requestQuery = `
@@ -55,17 +60,20 @@ const requestQuery = `
 `
 const actorArgs = (actor: Actor) => [actor.user_id, actor.workspace_id]
 
-export async function requestList(db: Database, actor: Actor, filter: { customer?: string; period?: string; status?: string; page?: number }) {
+export async function requestList(db: Database, actor: Actor, filter: RequestListFilter) {
+  const order = filter.sort === 'due-asc' ? '"dueDate" ASC, id' : '"dueDate" DESC, id'
   const { rows } = await db.query(`
     WITH visible AS (${visibleCustomers}),
     matched AS (SELECT ${columns} ${requestQuery}
       AND ($3::uuid IS NULL OR r.customer_id = $3)
       AND ($4::uuid IS NULL OR r.period_id = $4)
-      AND ($5::text IS NULL OR r.status = $5)),
-    page AS (SELECT * FROM matched ORDER BY "dueDate" DESC, id LIMIT 25 OFFSET $6)
+      AND ($5::text IS NULL OR r.status = $5)
+      AND (NOT $7::boolean OR (${overdue}))),
+    page AS (SELECT * FROM matched ORDER BY ${order} LIMIT 25 OFFSET $6)
     SELECT (SELECT count(*)::int FROM matched) AS total,
-           coalesce((SELECT json_agg(page ORDER BY "dueDate" DESC, id) FROM page), '[]') AS requests
-  `, [...actorArgs(actor), filter.customer ?? null, filter.period ?? null, filter.status ?? null, ((filter.page ?? 1) - 1) * 25])
+           coalesce((SELECT json_agg(page ORDER BY ${order}) FROM page), '[]') AS requests
+  `, [...actorArgs(actor), filter.customer ?? null, filter.period ?? null, filter.status ?? null,
+    ((filter.page ?? 1) - 1) * 25, filter.overdue === 'true'])
   return rows[0]
 }
 export async function requestOptions(db: Database, actor: Actor) {

@@ -4,7 +4,7 @@ import type { Config } from './config.js'
 import { normalizeEmail, validEmail, validId } from './credentials.js'
 import { issueCode, manageInvitation, producerCookie, producerSession, producerView, verifyCode } from './invitations.js'
 import { tokenPattern } from './mail-crypto.js'
-import { createDraft, editDraft, missingRequest, requestDetail, requestList, requestOptions, RequestError, type Actor, type ItemInput, type RequestInput } from './request-data.js'
+import { createDraft, editDraft, missingRequest, requestDetail, requestList, requestOptions, RequestError, type Actor, type ItemInput, type RequestInput, type RequestListFilter } from './request-data.js'
 
 type GetActor = (request: FastifyRequest) => Promise<{ user_id:string; workspace_id:string | null } | undefined>
 const uuid = { type:'string', pattern:'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' }
@@ -34,9 +34,10 @@ export function registerRequestRoutes(app: FastifyInstance, pool: pg.Pool, confi
     if (!key) throw new RequestError(503,'mail_unavailable','E-posta doğrulaması yapılandırılmamış.')
     return key
   }
-  app.get<{ Querystring:{ customer?:string; period?:string; status?:string; page?:number } }>('/requests', {
+  app.get<{ Querystring:RequestListFilter }>('/requests', {
     schema:{ querystring:{ type:'object', properties:{
       customer:uuid,period:uuid,status:{ enum:['draft','open','completed'] },page:{ type:'integer',minimum:1,maximum:100000 },
+      overdue:{ enum:['true'] },sort:{ enum:['due-asc','due-desc'] },
     } } },
   }, async req => requestList(pool,await actor(req),req.query))
   app.get('/request-options', async req => requestOptions(pool,await actor(req)))

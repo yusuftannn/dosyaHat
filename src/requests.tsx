@@ -62,12 +62,19 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
     { key:'customer', label:'Müşteri', value:options.customers.find(item => item.id === filter.get('customer'))?.name },
     { key:'period', label:'Dönem', value:options.periods.find(item => item.id === filter.get('period'))?.name },
     { key:'status', label:'Durum', value:requestLabels[filter.get('status') as keyof typeof requestLabels] },
+    { key:'overdue', label:'Son tarih filtresi', value:'Yalnızca gecikenler' },
   ].filter(item => filter.has(item.key))
   function change(key: string,value: string) {
     const next = new URLSearchParams(filter)
     if (key !== 'page') next.delete('page')
     if (value) next.set(key,value)
     else next.delete(key)
+    setFilter(next)
+  }
+  function clearFilters() {
+    const next = new URLSearchParams(filter)
+    applied.forEach(item => next.delete(item.key))
+    next.delete('page')
     setFilter(next)
   }
   return <section className="surface table-wrap live-requests" aria-labelledby="request-list-title">
@@ -89,13 +96,19 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
       <label>Durum<select value={filter.get('status') ?? ''} onChange={event => change('status',event.target.value)}>
         <option value="">Tüm durumlar</option>{Object.entries(requestLabels).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>
+      <label>Son tarih filtresi<select value={filter.get('overdue') ?? ''} onChange={event => change('overdue',event.target.value)}>
+        <option value="">Tüm son tarihler</option><option value="true">Yalnızca gecikenler</option>
+      </select></label>
+      <label>Sırala<select value={filter.get('sort') ?? 'due-desc'} onChange={event => change('sort',event.target.value)}>
+        <option value="due-desc">Son tarih · uzak tarih önce</option><option value="due-asc">Son tarih · erken tarih önce</option>
+      </select></label>
     </div>
     {applied.length > 0 && <div className="applied-filters" aria-label="Uygulanan filtreler">
       {applied.map(item => <button type="button" key={item.key} className="filter-chip"
         aria-label={item.label + ' filtresini kaldır' + (item.value ? ', ' + item.value : '')} onClick={() => change(item.key,'')}>
         {item.label}{item.value && ' · ' + item.value} <span aria-hidden="true">×</span>
       </button>)}
-      <button className="text-button" onClick={() => setFilter({})}>Filtreleri temizle</button>
+      <button className="text-button" onClick={clearFilters}>Filtreleri temizle</button>
     </div>}
     </div>
     {result?.error ? <div className="external-card"><ErrorText value={result.error} /><button onClick={() => setRetry(value => value + 1)}>Tekrar dene</button></div>

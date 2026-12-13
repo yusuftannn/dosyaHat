@@ -128,6 +128,33 @@ export async function verifyProducerRequests(t: TestContext, db: pg.Client, data
       `,[request])
       assert.deepEqual(result.rows[0],{ invitations:1,audit:1,mail:1 })
     })
+    await t.test('request lists filter overdue rows and sort deadlines in both directions', async () => {
+      await db.query("UPDATE requests SET due_date = '2000-01-01' WHERE id = $1",[request])
+      try {
+        async function list(query: string,cookie = assigned) {
+          const response = await call('/requests?' + query,'GET',undefined,cookie)
+          assert.equal(response.status,200)
+          return await response.json() as { requests:{ id:string; dueDate:string; overdue:boolean }[]; total:number }
+        }
+        const overdue = await list('overdue=true')
+        assert(overdue.requests.some(row => row.id === request))
+        assert(overdue.requests.every(row => row.overdue))
+        assert.equal((await list('overdue=true&status=draft')).total,0)
+        assert.equal((await list('overdue=true',unassigned)).total,0)
+
+        const ascending = await list('sort=due-asc')
+        const descending = await list('sort=due-desc')
+        assert.equal(ascending.total,descending.total)
+        const dates = ascending.requests.map(row => row.dueDate)
+        assert(dates.length >= 2 && new Set(dates).size >= 2)
+        assert.deepEqual(dates,[...dates].sort())
+        const descendingDates = descending.requests.map(row => row.dueDate)
+        assert.deepEqual(descendingDates,[...descendingDates].sort().reverse())
+        assert.deepEqual(await list(''),descending)
+      } finally {
+        await db.query('UPDATE requests SET due_date = $1 WHERE id = $2',[draftInput.dueDate,request])
+      }
+    })
     await t.test('SMTP failure leaves encrypted job pending and recovery sends only eligible jobs', async () => {
       const expiredRequest = await makeOpened()
       await db.query("UPDATE invitations SET created_at = now() - interval '8 days', expires_at = now() - interval '1 day' WHERE request_id = $1",[expiredRequest])
