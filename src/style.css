@@ -672,3 +672,8 @@ legend { font-weight: 700; padding-inline: 5px; }
 .file-name { overflow-wrap: anywhere; }
 .version-entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--control-radius); margin-block: 6px; }
 .version-entry > button { margin-block-start: 8px; }
+.delivery-card { margin-top: var(--space); }
+.delivery-form fieldset { padding: var(--space); }
+.delivery-card ol { overflow-wrap: anywhere; padding-inline-start: 25px; }
+.delivery-card ol > li { padding-block: 3px; border: 0; }
+.review-actions { margin-block: 12px; }

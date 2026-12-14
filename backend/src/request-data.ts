@@ -97,6 +97,16 @@ export async function requestDetail(db: Database, actor: Actor, id: string) {
   const { rows } = await db.query(`
     WITH visible AS (${visibleCustomers})
     SELECT ${columns},
+      coalesce((SELECT json_agg(u ORDER BY u.time DESC,u.id) FROM (
+        SELECT a.id,a.action,a.actor_kind AS "actorKind",member.email AS actor,a.created_at AS time,a.details->>'reason' AS reason,
+          coalesce(p.title,v.file_name) AS record
+        FROM audit_events a LEFT JOIN users member ON member.id=a.actor_user_id
+        LEFT JOIN delivery_packages p ON (p.workspace_id,p.id)=(a.workspace_id,a.package_id)
+        LEFT JOIN file_versions v
+          ON (v.workspace_id,v.request_id,v.item_id,v.id)=(a.workspace_id,a.request_id,a.item_id,a.version_id)
+        WHERE (a.workspace_id,a.request_id)=(r.workspace_id,r.id)
+        ORDER BY a.created_at DESC,a.id LIMIT 100
+      ) u),'[]') AS history,
       coalesce((SELECT json_agg(i ORDER BY i.created_at, i.id) FROM (
         SELECT d.id,d.name,d.product_id AS "productId", d.scope, d.created_at, review_status AS status, revision_reason AS reason,
           coalesce((SELECT json_agg(json_build_object('id',v.id,'number',v.version_number,'name',v.file_name,

@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessage, json } from './api'
 import { Badge, date, ErrorText, StatusPanel, useFieldErrors } from './ui'
 import { VersionHistory, type FileVersion } from './version-history'
 import { itemLabel, requestLabels } from './request-status'
+import { useResult } from './use-result'
+import { ReviewActions } from './review-actions'
+import { DeliveryPanel } from './delivery-panel'
 
 type Entry = { id:string; name:string }
 type Options = { customers:(Entry & { archivedAt:string | null })[];
@@ -13,32 +16,20 @@ type Row = { id:string; customer:string; facility:string; facilityId:string; per
 type Item = { id:string; name:string; scope:'facility'|'product'; productId:string | null; status:string | null; reason:string | null; versions?:FileVersion[] | null }
 type Invitation = { id:string; email:string; active:boolean; revokedAt:string | null; expiresAt:string;
   mailStatus:'queued'|'sent'|'failed'|'cancelled'|null }
-type Detail = Row & { items:Item[]; invitations:Invitation[] }
+type Detail = Row & { items:Item[]; invitations:Invitation[];
+  history:{ id:string;action:string;actorKind:string;actor:string|null;time:string;reason:string|null;record:string|null }[] }
 type EditableItem = { key:string; name:string; productId:string | null }
 const mailLabels = { queued:'Sırada',sent:'SMTP’ye iletildi',failed:'Gönderilemedi',cancelled:'Gönderim iptal edildi' }
 const emptyItem = (): EditableItem => ({ key:crypto.randomUUID(),name:'',productId:null })
 
-function useResult<T>(path: string, onExpired: () => void, revision = 0, poll = false) {
-  const [result,setResult] = useState<{ path:string; value?:T; error?:string }>()
-  useEffect(() => {
-    const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout>
-    async function load() {
-      try {
-        const value = await api<T>(path,{ signal:controller.signal })
-        if (!controller.signal.aborted) setResult({ path,value })
-      } catch (error) {
-        if (controller.signal.aborted) return
-        if (error instanceof ApiError && error.status === 401) onExpired()
-        else setResult({ path,error:errorMessage(error) })
-      }
-      if (!controller.signal.aborted && poll) timer = setTimeout(() => void load(),2500)
-    }
-    void load()
-    return () => { controller.abort(); clearTimeout(timer) }
-  },[path,onExpired,revision,poll])
-  return result?.path === path ? result : undefined
+const actionLabels:Record<string,string> = {
+  'file.accepted':'Sürüm kabul edildi','file.revision_requested':'Revizyon istendi','file.uploaded':'Sürüm yüklendi',
+  'file.download_started':'Sürüm indirmesi başladı','package.published':'Paket yayımlandı',
+  'package.revoked':'Paket paylaşımı iptal edildi','package.download_started':'Alıcı indirmesi başladı',
+  'request.created':'Talep oluşturuldu','request.opened':'Talep açıldı','request.items_updated':'Belge kalemleri güncellendi',
+  'invitation.queued':'Davet sıraya alındı','invitation.revoked':'Davet iptal edildi',
 }
+const eventTime = new Intl.DateTimeFormat('tr-TR',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Istanbul'})
 
 export function InternalRequests({ onExpired }: { onExpired: () => void }) {
   const create = useMatch('/panel/talepler/yeni')
@@ -247,7 +238,12 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
       </div>
       {!draftItems && request.items.length > 0 && <ul className="internal-items">{request.items.map(item => <li key={item.id}><div className="section-heading"><div><strong>{item.name}</strong>
         <small>{item.scope === 'facility' ? 'Tesis kapsamı' : products.find(product => product.id === item.productId)?.name}</small></div>
-        <Badge>{itemLabel(item.status)}</Badge></div><VersionHistory request={request.id} versions={item.versions} /></li>)}</ul>}
+        <Badge>{itemLabel(item.status)}</Badge></div><VersionHistory request={request.id} versions={item.versions} />
+        <ReviewActions request={request.id} item={item.id} version={item.versions?.[0]?.id}
+          enabled={!request.archived&&request.status==='open'&&item.versions?.[0]?.status==='in_review'}
+          onChange={()=>setVersion(value=>value+1)} onExpired={onExpired}/></li>)}</ul>}
+      {!request.archived && request.items.some(item=>item.status==='in_review')&&
+        <small>Kabul edildi, danışmanın belge iş akışı onayıdır.</small>}
       {!request.items.length && !draftItems && <StatusPanel>Henüz belge kalemi yok.</StatusPanel>}
       {draft && !request.archived && draftItems && <form aria-busy={busy === 'items'} onInvalid={itemValidation.invalid} onSubmit={event => {
         event.preventDefault(); void action('items','PUT',{ items:itemInput(draftItems) },'Belge kalemleri kaydedildi.')
@@ -276,5 +272,16 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
       </form>}
       {feedback?.target === 'invitation' && <><ErrorText value={feedback.error ?? ''} />{feedback.notice && <p className="success-message" role="status">{feedback.notice}</p>}</>}
     </section></div>
+    <DeliveryPanel request={request.id} status={request.status} archived={request.archived} items={request.items}
+      onExpired={onExpired} refresh={()=>setVersion(value=>value+1)}/>
+    <section className="surface external-card"><h2>İşlem geçmişi</h2>
+      <ul className="internal-items">{request.history?.map(event=><li key={event.id}>
+        <strong>{actionLabels[event.action]??event.action}</strong>
+        {event.record&&<p>{event.record}</p>}
+        <small>{event.actor ?? (event.actorKind==='invitation'?'Davetli kullanıcı':'Sistem')} · {eventTime.format(new Date(event.time))}</small>
+        {event.reason&&<p>{event.reason}</p>}
+      </li>)}</ul>
+      {!request.history?.length&&<StatusPanel>Henüz işlem kaydı yok.</StatusPanel>}
+    </section>
   </>
 }

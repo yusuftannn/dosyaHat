@@ -1,5 +1,5 @@
 import type pg from 'pg'
-import { activeInvitation } from './invitations.js'
+import { activeInvitation, producerAccess, recipientAccess } from './invitations.js'
 import { unseal } from './mail-crypto.js'
 import { latestReview, transaction } from './request-data.js'
 
@@ -38,12 +38,16 @@ export async function deliverNext(pool: pg.Pool,key: Buffer,origin: string,send:
       ORDER BY available_at,created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
     `)
     if (!job) return false
-    const { rows:[recipient] } = await db.query<{ email:string }>(`
-      SELECT i.email ${activeInvitation} AND (i.workspace_id,i.id) = ($2,$3)
+    const { rows:[recipient] } = await db.query<{ email:string; kind:string; language?:string }>(`
+      SELECT i.email,i.kind,p.language FROM invitations i
+      LEFT JOIN delivery_packages p ON (p.workspace_id,p.id)=(i.workspace_id,i.package_id)
+      JOIN requests r ON r.workspace_id=i.workspace_id AND r.id=coalesce(i.request_id,p.request_id)
+      JOIN customers c ON (c.workspace_id,c.id)=(r.workspace_id,r.customer_id)
+      WHERE (${producerAccess} OR ${recipientAccess}) AND (i.workspace_id,i.id) = ($2,$3)
       AND ($4 <> 'verification' OR EXISTS (SELECT 1 FROM producer_challenges code
         WHERE (code.workspace_id,code.invitation_id,code.challenge_id) = (i.workspace_id,i.id,$5)
           AND code.expires_at > now() AND code.consumed_at IS NULL))
-      AND ($4 <> 'reminder' OR (r.status = 'open' AND r.due_date = ${localDate} + 1 AND ${missingDocuments}))
+      AND ($4 <> 'reminder' OR (i.kind = 'producer' AND r.status = 'open' AND r.due_date = ${localDate} + 1 AND ${missingDocuments}))
     `,[testDate ?? null,job.workspace_id,job.invitation_id,job.kind,job.challenge_id])
     if (!recipient) {
       await db.query("UPDATE mail_jobs SET status = 'cancelled',payload = NULL,failure_code = 'no_longer_eligible' WHERE id = $1",[job.id])
@@ -57,7 +61,12 @@ export async function deliverNext(pool: pg.Pool,key: Buffer,origin: string,send:
       } else {
         if (!job.payload) throw Error()
         const secret = unseal(key,job.dedupe_key,job.payload)
-        mail = job.kind === 'invitation'
+        if (recipient.kind === 'recipient' && job.kind === 'invitation') {
+          mail = { to:recipient.email,subject:recipient.language === 'en' ? 'DosyaHat · Delivery package' : 'DosyaHat · Teslim paketi',
+            text:(recipient.language === 'en' ? 'Open your delivery package:\n' : 'Teslim paketinizi açın:\n') + origin + '/alici-erisim#' + secret }
+        } else if (recipient.kind === 'recipient' && recipient.language === 'en') {
+          mail = { to:recipient.email,subject:'DosyaHat · Verification code',text:'Verification code: ' + secret + '\nExpires in 10 minutes.' }
+        } else mail = job.kind === 'invitation'
           ? { to:recipient.email,subject:'DosyaHat · Belge talebi daveti',
             text:'Talebinizi açmak ve e-posta doğrulaması yapmak için bağlantıyı izleyin:\n' + origin + '/uretici-erisim#' + secret }
           : { to:recipient.email,subject:'DosyaHat · Doğrulama kodu',text:'Doğrulama kodunuz: ' + secret + '\nKod 10 dakika geçerlidir.' }

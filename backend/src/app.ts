@@ -22,16 +22,20 @@ export function createApp(config: Config, files = defaultFiles()) {
   })
   const pool = new pg.Pool({
     connectionString: config.databaseUrl,
-    connectionTimeoutMillis: 600,
-    query_timeout: 500,
-    statement_timeout: 400,
+    connectionTimeoutMillis: 1800,
+    query_timeout: 4000,
+    statement_timeout: 3500,
     max: 5,
   })
+  const readiness = new pg.Pool({
+    connectionString:config.databaseUrl, max:1, connectionTimeoutMillis:600, query_timeout:500, statement_timeout:400,
+  })
+  readiness.on('error', () => app.log.warn('Hazır olma kontrolü bağlantısı kesildi.'))
   pool.on('error', () => app.log.warn('Boştaki PostgreSQL bağlantısı kesildi.'))
   const uploads = new pg.Pool({ connectionString:config.databaseUrl, max:4, connectionTimeoutMillis:1500, statement_timeout:4500 })
   uploads.on('error', () => app.log.warn('Yükleme veritabanı bağlantısı kesildi.'))
   app.addHook('onClose', async () => {
-    await Promise.all([pool.end(),uploads.end()])
+    await Promise.all([pool.end(),uploads.end(),readiness.end()])
     files?.store.close?.()
   })
   app.addHook('onSend', async (request, reply, payload) => {
@@ -71,7 +75,7 @@ export function createApp(config: Config, files = defaultFiles()) {
   app.get('/health', async () => ({ status: 'ok' }))
   app.get('/ready', async (request, reply) => {
     try {
-      await pool.query('SELECT 1')
+      await readiness.query('SELECT 1')
       return { status: 'ready' }
     } catch {
       return reply.code(503).send({

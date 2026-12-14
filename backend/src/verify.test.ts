@@ -8,6 +8,7 @@ import { migrate, seed } from './database.js'
 import { verifyInternalAccess } from './auth-check.js'
 import { verifyProducerRequests } from './request-check.js'
 import { verifyFileTransfers } from './file-check.js'
+import { verifyDelivery } from './delivery-check.js'
 
 const base = 'postgresql://example:synthetic-password@127.0.0.1:1/unavailable'
 
@@ -174,6 +175,7 @@ test('isolated PostgreSQL migration, seed, integrity and HTTP readiness', {
     await verifyInternalAccess(t, db, url.href)
     await verifyProducerRequests(t, db, url.href)
     await verifyFileTransfers(t, db, url.href)
+    await verifyDelivery(t, db, url.href)
   } finally {
     try {
       await client?.end()

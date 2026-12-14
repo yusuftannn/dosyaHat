@@ -8,6 +8,7 @@ import { customerDetail, listCustomers } from './portfolio.js'
 import { RequestError } from './request-data.js'
 import { registerRequestRoutes } from './request-routes.js'
 import { registerFileRoutes } from './file-routes.js'
+import { registerDelivery } from './delivery-routes.js'
 import type { FileServices } from './file-transfer.js'
 
 const cookieName = 'dosyahat_session'
@@ -163,5 +164,6 @@ export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, c
     })
     registerRequestRoutes(routes,pool,config,readSession,config.mailPayloadKey)
     registerFileRoutes(routes,pool,uploads,readSession,files)
+    registerDelivery(routes,pool,uploads,config,readSession,files?.store)
   }, { prefix: '/api' })
 }

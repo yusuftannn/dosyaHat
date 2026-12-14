@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream'
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type pg from 'pg'
 import { validId } from './credentials.js'
 import { openDownload, saveUpload, tooLarge, type FileServices } from './file-transfer.js'
@@ -10,6 +10,14 @@ import { storageUnavailable } from './storage.js'
 import { MAX_FILE_BYTES } from '../../shared/file-policy.js'
 
 type GetActor = (request: FastifyRequest) => Promise<{ user_id:string; workspace_id:string | null } | undefined>
+
+export function sendAttachment(reply:FastifyReply,file:{ name:string; type:string; body:Readable }) {
+  const encoded = encodeURIComponent(file.name).replace(/['()*]/g,char => '%' + char.charCodeAt(0).toString(16).toUpperCase())
+  const extension = /\.(pdf|xlsx|csv)$/i.exec(file.name)?.[0] ?? ''
+  return reply.header('X-Content-Type-Options','nosniff')
+    .header('Content-Disposition',`attachment; filename="belge${extension}"; filename*=UTF-8''${encoded}`)
+    .type(file.type).send(file.body)
+}
 
 export function registerFileRoutes(app: FastifyInstance,pool: pg.Pool,uploads: pg.Pool,getActor: GetActor,services?: FileServices) {
   app.addContentTypeParser('application/octet-stream',(_req,stream,done) => done(null,stream))
@@ -47,10 +55,6 @@ export function registerFileRoutes(app: FastifyInstance,pool: pg.Pool,uploads: p
     if (!session.workspace_id || !validId(req.params.requestId) || !validId(req.params.versionId)) throw missingRequest()
     if (!services) throw storageUnavailable()
     const file = await openDownload(pool,services.store,{ ...session,workspace_id:session.workspace_id },req.params.requestId,req.params.versionId)
-    const encoded = encodeURIComponent(file.name).replace(/['()*]/g,char => '%' + char.charCodeAt(0).toString(16).toUpperCase())
-    const extension = /\.(pdf|xlsx|csv)$/i.exec(file.name)?.[0] ?? ''
-    return reply.header('X-Content-Type-Options','nosniff')
-      .header('Content-Disposition',`attachment; filename="belge${extension}"; filename*=UTF-8''${encoded}`)
-      .type(file.type).send(file.body)
+    return sendAttachment(reply,file)
   })
 }

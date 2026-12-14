@@ -9,6 +9,16 @@ export const producerAccess = `i.kind = 'producer' AND i.revoked_at IS NULL AND 
 export const producerSessionJoin = `JOIN producer_sessions s ON (s.workspace_id,s.invitation_id) = (i.workspace_id,i.id)`
 export const producerSessionScope = `i.token_digest = $1 AND s.token_digest = $2 AND s.expires_at > clock_timestamp()`
 export const producerCookie = 'dosyahat_producer'
+export const recipientCookie = 'dosyahat_recipient'
+export const recipientAccess = `i.kind = 'recipient' AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
+  AND c.archived_at IS NULL AND p.published_at IS NOT NULL`
+export const recipientInvitation = `
+  FROM invitations i
+  JOIN delivery_packages p ON (p.workspace_id,p.id) = (i.workspace_id,i.package_id)
+  JOIN requests r ON (r.workspace_id,r.id) = (p.workspace_id,p.request_id)
+  JOIN customers c ON (c.workspace_id,c.id) = (r.workspace_id,r.customer_id)
+  WHERE ${recipientAccess}
+`
 export function producerSession(request: FastifyRequest) {
   const token = request.cookies[producerCookie]
   return token && tokenPattern.test(token) ? token : undefined
@@ -56,17 +66,17 @@ export function manageInvitation(pool: pg.Pool, actor: Actor, id: string, action
 }
 
 type Invitation = { workspace_id: string; id: string }
-const findInvitation = async (db: Database, token: string, lock = false) => {
+export const findInvitation = async (db: Database, token: string, lock = false, purpose: 'producer'|'recipient' = 'producer') => {
   const { rows } = await db.query<Invitation>(`
-    SELECT i.workspace_id,i.id ${activeInvitation} AND i.token_digest = $1 ${lock ? 'FOR UPDATE OF i' : ''}
+    SELECT i.workspace_id,i.id ${purpose === 'producer' ? activeInvitation : recipientInvitation} AND i.token_digest = $1 ${lock ? 'FOR UPDATE OF i' : ''}
   `, [tokenDigest(token)])
   return rows[0]
 }
 const closed = () => new RequestError(404, 'invitation_closed', 'Bağlantı geçersiz veya erişim kapalı.')
 
-export function issueCode(pool: pg.Pool, token: string, key: Buffer) {
+export function issueCode(pool: pg.Pool, token: string, key: Buffer, purpose: 'producer'|'recipient' = 'producer') {
   return transaction(pool, async db => {
-    const invite = await findInvitation(db, token, true)
+    const invite = await findInvitation(db, token, true,purpose)
     if (!invite) throw closed()
     const challenge = randomUUID()
     let code = ''
@@ -93,9 +103,9 @@ export function issueCode(pool: pg.Pool, token: string, key: Buffer) {
   })
 }
 
-export function verifyCode(pool: pg.Pool, token: string, code: string, key: Buffer, previous?: string) {
+export function verifyCode(pool: pg.Pool, token: string, code: string, key: Buffer, previous?: string, purpose: 'producer'|'recipient' = 'producer') {
   return transaction(pool, async db => {
-    const invite = await findInvitation(db, token, true)
+    const invite = await findInvitation(db, token, true,purpose)
     if (!invite) throw closed()
     const args = [invite.workspace_id,invite.id]
     const { rows: [challenge] } = await db.query<{ challenge_id: string; code_digest: string }>(`
@@ -109,7 +119,8 @@ export function verifyCode(pool: pg.Pool, token: string, code: string, key: Buff
       return undefined
     }
     await db.query('UPDATE producer_challenges SET consumed_at = now() WHERE workspace_id = $1 AND invitation_id = $2',args)
-    if (previous) await db.query('DELETE FROM producer_sessions WHERE token_digest = $1',[tokenDigest(previous)])
+    if (previous) await db.query(`DELETE FROM producer_sessions s USING invitations i
+      WHERE (s.workspace_id,s.invitation_id)=(i.workspace_id,i.id) AND s.token_digest=$1 AND i.kind=$2`,[tokenDigest(previous),purpose])
     await db.query('DELETE FROM producer_sessions WHERE expires_at <= now()')
     const session = opaqueToken()
     const { rows: [created] } = await db.query<{ expires_at: Date }>(`

@@ -1,12 +1,13 @@
 import { createReadStream } from 'node:fs'
 import type { Readable } from 'node:stream'
-import { CopyObjectCommand, CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { CopyObjectCommand, CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { RequestError } from './request-data.js'
 
 export interface Storage {
   put(key: string, path: string, size: number): Promise<void>
   promote(staging: string, key: string): Promise<void>
   get(key: string): Promise<Readable>
+  check?(key: string): Promise<void>
   remove(key: string): Promise<void>
   close?(): void
 }
@@ -45,6 +46,13 @@ export function createStorage(env = process.env) {
         return result.Body as Readable
       } catch (error) {
         if (error instanceof RequestError || ['NoSuchKey','NotFound'].includes((error as Error).name)) throw fileUnavailable()
+        throw storageUnavailable()
+      }
+    },
+    async check(key:string) {
+      try { await client.send(new HeadObjectCommand({ Bucket:bucket,Key:key }),timeout()) }
+      catch (error) {
+        if ((error as { $metadata?:{httpStatusCode?:number} }).$metadata?.httpStatusCode === 404) throw fileUnavailable()
         throw storageUnavailable()
       }
     },
