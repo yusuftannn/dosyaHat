@@ -3,7 +3,9 @@ import { Link, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessage, json } from './api'
 import { Badge, date, ErrorText, StatusPanel, useFieldErrors } from './ui'
 import { VersionHistory, type FileVersion } from './version-history'
-import { itemLabel, requestLabels } from './request-status'
+import { itemLabel, requestLabels, type RequestRow as Row } from './request-status'
+import { metricLabels } from './dashboard'
+import type { RequestMetric } from '../shared/request-metrics.js'
 import { useResult } from './use-result'
 import { ReviewActions } from './review-actions'
 import { DeliveryPanel } from './delivery-panel'
@@ -11,12 +13,10 @@ import { DeliveryPanel } from './delivery-panel'
 type Entry = { id:string; name:string }
 type Options = { customers:(Entry & { archivedAt:string | null })[];
   facilities:(Entry & { customerId:string; products:Entry[] })[]; periods:Entry[] }
-type Row = { id:string; customer:string; facility:string; facilityId:string; period:string; dueDate:string;
-  status:'draft'|'open'|'completed'; archived:boolean; overdue:boolean; accepted:number; itemCount:number }
 type Item = { id:string; name:string; scope:'facility'|'product'; productId:string | null; status:string | null; reason:string | null; versions?:FileVersion[] | null }
 type Invitation = { id:string; email:string; active:boolean; revokedAt:string | null; expiresAt:string;
   mailStatus:'queued'|'sent'|'failed'|'cancelled'|null }
-type Detail = Row & { items:Item[]; invitations:Invitation[];
+type Detail = Omit<Row,'pendingReview'|'readyForDelivery'> & { items:Item[]; invitations:Invitation[];
   history:{ id:string;action:string;actorKind:string;actor:string|null;time:string;reason:string|null;record:string|null }[] }
 type EditableItem = { key:string; name:string; productId:string | null }
 const mailLabels = { queued:'Sırada',sent:'SMTP’ye iletildi',failed:'Gönderilemedi',cancelled:'Gönderim iptal edildi' }
@@ -54,6 +54,7 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
     { key:'period', label:'Dönem', value:options.periods.find(item => item.id === filter.get('period'))?.name },
     { key:'status', label:'Durum', value:requestLabels[filter.get('status') as keyof typeof requestLabels] },
     { key:'overdue', label:'Son tarih filtresi', value:'Yalnızca gecikenler' },
+    { key:'metric', label:'Gösterge', value:metricLabels[filter.get('metric') as RequestMetric] },
   ].filter(item => filter.has(item.key))
   function change(key: string,value: string) {
     const next = new URLSearchParams(filter)

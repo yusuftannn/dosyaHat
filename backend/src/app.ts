@@ -12,7 +12,7 @@ function defaultFiles(): FileServices | undefined {
   return store && { store,scan:createScanner() }
 }
 
-export function createApp(config: Config, files = defaultFiles()) {
+export function createApp(config: Config, files = defaultFiles(), now?: () => Date) {
   const app = Fastify({
     logger: config.environment !== 'test',
     genReqId: () => randomUUID(),
@@ -84,6 +84,6 @@ export function createApp(config: Config, files = defaultFiles()) {
       })
     }
   })
-  app.register(async scope => registerInternalApi(scope, pool, config, uploads, files))
+  app.register(async scope => registerInternalApi(scope, pool, config, uploads, files, now))
   return app
 }

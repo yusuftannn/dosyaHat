@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, useLocation, useMatch, useNavigate } from 'rea
 import { Badge, ErrorText, Heading, Sidebar, StatusPanel, useFieldErrors } from './ui'
 import { api, ApiError, errorMessage, json } from './api'
 import { InternalRequests } from './requests'
+import { Dashboard } from './dashboard'
 
 type Workspace = { id: string; name: string; role: 'admin' | 'consultant' }
 type Session = { activeWorkspace: Workspace | null; workspaces: Workspace[] }
@@ -57,6 +58,7 @@ export function InternalPanel() {
   const navigate = useNavigate()
   const detail = useMatch('/panel/musteri/:id')
   const requests = useMatch('/panel/talepler/*')
+  const dashboard = useMatch('/panel')
   const expire = useCallback(() => setExpired(true), [])
 
   useEffect(() => {
@@ -102,11 +104,12 @@ export function InternalPanel() {
   const active = session?.activeWorkspace
   return <div className="layout">
     <Sidebar label="Danışmanlık paneli" brand={<Link to="/panel" className="brand"><span aria-hidden="true">D</span> DosyaHat</Link>}>
-      <NavLink to="/panel" end className={({ isActive }) => isActive || detail ? "active" : ""}>Müşteri portföyü</NavLink>
+      <NavLink to="/panel" end>Operasyon</NavLink>
+      <NavLink to="/panel/portfoy" className={({ isActive }) => isActive || detail ? "active" : ""}>Müşteri portföyü</NavLink>
       <NavLink to="/panel/talepler">Talepler</NavLink>
     </Sidebar>
     <main>
-      <Heading title={active ? requests ? 'Belge talepleri' : 'Müşteri portföyü' : 'Çalışma alanı'} context={active
+      <Heading title={active ? requests ? 'Belge talepleri' : dashboard ? 'Operasyon' : 'Müşteri portföyü' : 'Çalışma alanı'} context={active
         ? active.name + ' · ' + (active.role === 'admin' ? 'Danışmanlık firması yöneticisi' : 'Danışman') : undefined}>
         {session && <button disabled={busy} onClick={() => void changeSession()}>Çıkış yap</button>}
       </Heading>
@@ -121,7 +124,8 @@ export function InternalPanel() {
       <ErrorText value={error} />
       {initializing || busy ? <StatusPanel loading>Oturum yükleniyor…</StatusPanel>
         : !session ? <button onClick={() => { setError(''); setInitializing(true); setReload(value => value + 1) }}>Tekrar dene</button>
-          : active && (requests ? <InternalRequests key={active.id + ':' + portfolioKey} onExpired={expire} />
+          : active && (dashboard ? <Dashboard key={active.id + ':' + portfolioKey} onExpired={expire} />
+            : requests ? <InternalRequests key={active.id + ':' + portfolioKey} onExpired={expire} />
             : <PortfolioData key={active.id + ':' + portfolioKey} customerId={detail?.params.id} onExpired={expire} />)}
     </main>
   </div>
@@ -135,7 +139,7 @@ function PortfolioData({ customerId, onExpired }: { customerId?: string; onExpir
   const target = customerId ? '/customers/' + encodeURIComponent(customerId)
     : '/customers?' + new URLSearchParams({ search: appliedSearch, page: String(page) })
   return <>
-    {customerId ? <Link className="back" to="/panel">← Müşteri portföyü</Link>
+    {customerId ? <Link className="back" to="/panel/portfoy">← Müşteri portföyü</Link>
       : <form className="panel-search" onSubmit={event => {
         event.preventDefault()
         setPage(1)

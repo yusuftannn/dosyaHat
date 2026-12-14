@@ -30,7 +30,7 @@ export function Badge({ children }: { children: string }) {
     ? "green"
     : ["İptal edildi", "Gönderilemedi", "Paylaşım kapalı", "Gönderim iptal edildi", "Gecikti"].includes(children)
       ? "red"
-    : ["Revizyon istendi", "Bekliyor", "Sırada", "Süresi doldu", "İncelemede"].includes(children)
+    : ["Revizyon istendi", "Bekliyor", "Sırada", "Süresi doldu", "İncelemede", "İnceleme bekliyor"].includes(children)
       ? "amber"
       : children === "Açık"
         ? "blue"

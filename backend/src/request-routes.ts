@@ -4,7 +4,8 @@ import type { Config } from './config.js'
 import { normalizeEmail, validEmail, validId } from './credentials.js'
 import { issueCode, manageInvitation, producerCookie, producerSession, producerView, verifyCode } from './invitations.js'
 import { tokenPattern } from './mail-crypto.js'
-import { createDraft, editDraft, missingRequest, requestDetail, requestList, requestOptions, RequestError, type Actor, type ItemInput, type RequestInput, type RequestListFilter } from './request-data.js'
+import { createDraft, editDraft, istanbulRequestDay, missingRequest, requestDashboard, requestDetail, requestList, requestOptions, RequestError, type Actor, type ItemInput, type RequestInput, type RequestListFilter, type RequestFilters } from './request-data.js'
+import { REQUEST_METRICS } from '../../shared/request-metrics.js'
 
 type GetActor = (request: FastifyRequest) => Promise<{ user_id:string; workspace_id:string | null } | undefined>
 const uuid = { type:'string', pattern:'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' }
@@ -14,7 +15,7 @@ const items = { type:'array', maxItems:100, items:{ type:'object', required:['na
 } } }
 const token = { type:'string', pattern:tokenPattern.source }
 
-export function registerRequestRoutes(app: FastifyInstance, pool: pg.Pool, config: Config, getActor: GetActor, key?: Buffer) {
+export function registerRequestRoutes(app: FastifyInstance, pool: pg.Pool, config: Config, getActor: GetActor, key?: Buffer, now = () => new Date()) {
   async function actor(request: FastifyRequest): Promise<Actor> {
     const session = await getActor(request)
     if (!session) throw new RequestError(401,'session_required','Oturum bulunamadı veya süresi doldu.')
@@ -38,10 +39,14 @@ export function registerRequestRoutes(app: FastifyInstance, pool: pg.Pool, confi
     schema:{ querystring:{ type:'object', properties:{
       customer:uuid,period:uuid,status:{ enum:['draft','open','completed'] },page:{ type:'integer',minimum:1,maximum:100000 },
       overdue:{ enum:['true'] },sort:{ enum:['due-asc','due-desc'] },
+      metric:{ enum:[...REQUEST_METRICS] },
     } } },
-  }, async req => requestList(pool,await actor(req),req.query))
+  }, async req => requestList(pool,await actor(req),req.query,istanbulRequestDay(now())))
+  app.get<{ Querystring:RequestFilters }>('/dashboard', {
+    schema:{ querystring:{ type:'object',properties:{customer:uuid,period:uuid} } },
+  }, async req => requestDashboard(pool,await actor(req),req.query,istanbulRequestDay(now())))
   app.get('/request-options', async req => requestOptions(pool,await actor(req)))
-  app.get<{ Params:{ id:string } }>('/requests/:id', async req => requestDetail(pool,await actor(req),requestId(req.params.id)))
+  app.get<{ Params:{ id:string } }>('/requests/:id', async req => requestDetail(pool,await actor(req),requestId(req.params.id),istanbulRequestDay(now())))
   app.post<{ Body:RequestInput }>('/requests', {
     schema:{ body:{ type:'object',required:['customerId','facilityId','periodId','dueDate','items'],properties:{
       customerId:uuid,facilityId:uuid,periodId:uuid,dueDate:{ type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },items,

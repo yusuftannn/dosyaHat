@@ -27,7 +27,7 @@ function sessionDigest(request: FastifyRequest) {
   return token && tokenPattern.test(token) ? digest(token) : null
 }
 
-export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, config: Config, uploads: pg.Pool, files?: FileServices) {
+export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, config: Config, uploads: pg.Pool, files?: FileServices, now?: () => Date) {
   await app.register(cookie)
   const cookieOptions = { path: cookiePath, httpOnly: true, sameSite: 'lax' as const, secure: config.origin.startsWith('https:') }
   const dummyHash = await hashPassword(randomBytes(32).toString('hex'))
@@ -162,7 +162,7 @@ export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, c
       }
       return fail(request, reply, 404, 'customer_not_found', 'Müşteri bulunamadı.')
     })
-    registerRequestRoutes(routes,pool,config,readSession,config.mailPayloadKey)
+    registerRequestRoutes(routes,pool,config,readSession,config.mailPayloadKey,now)
     registerFileRoutes(routes,pool,uploads,readSession,files)
     registerDelivery(routes,pool,uploads,config,readSession,files?.store)
   }, { prefix: '/api' })

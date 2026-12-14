@@ -1,5 +1,6 @@
 import type pg from 'pg'
 import { visibleCustomers } from './portfolio.js'
+import type { RequestMetric } from '../../shared/request-metrics.js'
 
 export type Actor = { user_id: string; workspace_id: string }
 export type Database = pg.Pool | pg.PoolClient
@@ -8,7 +9,11 @@ export type RequestInput = { customerId: string; facilityId: string; periodId: s
 export type RequestListFilter = {
   customer?: string; period?: string; status?: string; page?: number
   overdue?: 'true'; sort?: 'due-asc' | 'due-desc'
+  metric?: RequestMetric
 }
+export type RequestFilters = Pick<RequestListFilter,'customer'|'period'>
+const localDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'})
+export const istanbulRequestDay = (now = new Date()) => localDay.format(now)
 
 export class RequestError extends Error {
   constructor(readonly statusCode: number, readonly code: string, message: string) { super(message) }
@@ -34,13 +39,13 @@ export async function transaction<T>(pool: pg.Pool, action: (client: pg.PoolClie
 
 export const latestReview = `
   LEFT JOIN LATERAL (
-    SELECT review_status, revision_reason FROM file_versions v
+    SELECT id, review_status, revision_reason FROM file_versions v
     WHERE (v.workspace_id,v.request_id,v.item_id) = (d.workspace_id,d.request_id,d.id)
     ORDER BY v.version_number DESC LIMIT 1
   ) current_version ON true
 `
 
-const overdue = "r.status = 'open' AND r.due_date < (now() AT TIME ZONE 'Europe/Istanbul')::date"
+const overdue = "r.status = 'open' AND r.due_date < $3::date"
 const columns = `
   r.id, r.customer_id AS "customerId", r.facility_id AS "facilityId", r.period_id AS "periodId",
   c.name AS customer, c."archivedAt" IS NOT NULL AS archived, f.name AS facility, p.name AS period,
@@ -53,28 +58,75 @@ const requestQuery = `
   JOIN facilities f ON (f.workspace_id,f.id) = (r.workspace_id,r.facility_id)
   JOIN reporting_periods p ON (p.workspace_id,p.id) = (r.workspace_id,r.period_id)
   CROSS JOIN LATERAL (
-    SELECT count(*)::int AS total, count(*) FILTER (WHERE review_status = 'accepted')::int AS accepted
+    SELECT count(*)::int AS total, count(*) FILTER (WHERE review_status = 'accepted')::int AS accepted,
+           coalesce(bool_or(review_status = 'in_review'),false) AS waiting
     FROM document_items d ${latestReview} WHERE (d.workspace_id,d.request_id) = (r.workspace_id,r.id)
   ) counts
   WHERE r.workspace_id = $2
 `
 const actorArgs = (actor: Actor) => [actor.user_id, actor.workspace_id]
 
-export async function requestList(db: Database, actor: Actor, filter: RequestListFilter) {
+const filteredRequests = `
+  SELECT ${columns},
+    r.status = 'open' AND counts.waiting AS "pendingReview",
+    CASE WHEN r.status = 'completed' AND counts.total > 0 AND counts.total = counts.accepted
+      THEN EXISTS (
+        SELECT 1 FROM document_items d ${latestReview}
+        WHERE (d.workspace_id,d.request_id) = (r.workspace_id,r.id) AND NOT EXISTS (
+          SELECT 1 FROM package_items selection JOIN delivery_packages package
+            ON (package.workspace_id,package.request_id,package.id) =
+               (selection.workspace_id,selection.request_id,selection.package_id)
+          WHERE (selection.workspace_id,selection.request_id,selection.item_id,selection.version_id) =
+                (d.workspace_id,d.request_id,d.id,current_version.id)
+            AND package.published_at IS NOT NULL
+        )
+      ) ELSE false END AS "readyForDelivery"
+  ${requestQuery}
+  AND ($4::uuid IS NULL OR r.customer_id = $4)
+  AND ($5::uuid IS NULL OR r.period_id = $5)
+`
+const activeMetricScope = 'NOT archived'
+const filterArgs = (actor: Actor,day: string,filter: RequestFilters) =>
+  [...actorArgs(actor),day,filter.customer ?? null,filter.period ?? null]
+
+export async function requestList(db: Database, actor: Actor, filter: RequestListFilter,day = istanbulRequestDay()) {
   const order = filter.sort === 'due-asc' ? '"dueDate" ASC, id' : '"dueDate" DESC, id'
   const { rows } = await db.query(`
     WITH visible AS (${visibleCustomers}),
-    matched AS (SELECT ${columns} ${requestQuery}
-      AND ($3::uuid IS NULL OR r.customer_id = $3)
-      AND ($4::uuid IS NULL OR r.period_id = $4)
-      AND ($5::text IS NULL OR r.status = $5)
-      AND (NOT $7::boolean OR (${overdue}))),
-    page AS (SELECT * FROM matched ORDER BY ${order} LIMIT 25 OFFSET $6)
+    scoped AS (${filteredRequests}),
+    matched AS (SELECT * FROM scoped WHERE ($9::text IS NULL OR ${activeMetricScope})
+      AND ($6::text IS NULL OR status = $6)
+      AND (NOT $8::boolean OR overdue)
+      AND CASE $9::text WHEN 'overdue' THEN overdue WHEN 'review' THEN "pendingReview"
+        WHEN 'delivery' THEN "readyForDelivery" ELSE true END),
+    page AS (SELECT * FROM matched ORDER BY ${order} LIMIT 25 OFFSET $7)
     SELECT (SELECT count(*)::int FROM matched) AS total,
            coalesce((SELECT json_agg(page ORDER BY ${order}) FROM page), '[]') AS requests
-  `, [...actorArgs(actor), filter.customer ?? null, filter.period ?? null, filter.status ?? null,
-    ((filter.page ?? 1) - 1) * 25, filter.overdue === 'true'])
+  `, [...filterArgs(actor,day,filter),filter.status ?? null,((filter.page ?? 1) - 1) * 25,
+    filter.overdue === 'true',filter.metric ?? null])
   return rows[0]
+}
+
+export async function requestDashboard(db: Database,actor: Actor,filter: RequestFilters,day = istanbulRequestDay()) {
+  const { rows:[dashboard] } = await db.query(`
+    WITH visible AS (${visibleCustomers}),
+    scoped AS (${filteredRequests}),
+    active AS (SELECT * FROM scoped WHERE ${activeMetricScope}),
+    work AS (SELECT * FROM active WHERE overdue OR "pendingReview" ORDER BY "dueDate",id LIMIT 5)
+    SELECT json_build_object('overdue',count(*) FILTER (WHERE overdue)::int,
+      'review',count(*) FILTER (WHERE "pendingReview")::int,
+      'delivery',count(*) FILTER (WHERE "readyForDelivery")::int) AS counts,
+      coalesce((SELECT json_agg(work ORDER BY "dueDate",id) FROM work),'[]') AS work,
+      coalesce((SELECT json_agg(json_build_object('id',c.id,'name',c.name) ORDER BY c.name,c.id)
+        FROM visible c WHERE c."archivedAt" IS NULL),'[]') AS customers,
+      coalesce((SELECT json_agg(json_build_object('id',p.id,'name',p.name) ORDER BY p.name,p.id)
+        FROM reporting_periods p WHERE p.workspace_id = $2 AND EXISTS (
+          SELECT 1 FROM requests r JOIN visible c ON c.id = r.customer_id
+          WHERE (r.workspace_id,r.period_id) = (p.workspace_id,p.id) AND c."archivedAt" IS NULL
+        )),'[]') AS periods
+    FROM active
+  `,filterArgs(actor,day,filter))
+  return dashboard
 }
 export async function requestOptions(db: Database, actor: Actor) {
   const { rows } = await db.query(`
@@ -93,7 +145,7 @@ export async function requestOptions(db: Database, actor: Actor) {
   `, actorArgs(actor))
   return rows[0]
 }
-export async function requestDetail(db: Database, actor: Actor, id: string) {
+export async function requestDetail(db: Database, actor: Actor, id: string,day = istanbulRequestDay()) {
   const { rows } = await db.query(`
     WITH visible AS (${visibleCustomers})
     SELECT ${columns},
@@ -122,8 +174,8 @@ export async function requestDetail(db: Database, actor: Actor, id: string) {
             AND j.kind = 'invitation') AS "mailStatus"
         FROM invitations i WHERE (i.workspace_id,i.request_id) = (r.workspace_id,r.id) AND i.kind = 'producer'
       ) i), '[]') AS invitations
-    ${requestQuery} AND r.id = $3
-  `, [...actorArgs(actor), id])
+    ${requestQuery} AND r.id = $4
+  `, [...actorArgs(actor),day,id])
   if (!rows[0]) throw missingRequest()
   return rows[0]
 }
