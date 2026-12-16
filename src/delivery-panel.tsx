@@ -46,7 +46,7 @@ export function DeliveryPanel({request,status,archived,items,onExpired,refresh}:
     event.preventDefault()
     if (draft) void run(editing?'/'+editing:'',json(editing?'PUT':'POST',draft),'Paket taslağı kaydedildi.')
   }
-  return <section className="surface external-card panel-space delivery-card">
+  return <section id="request-delivery" tabIndex={-1} className="surface external-card panel-space delivery-card">
     <div className="section-heading"><h2>Teslim paketleri</h2>
       {!archived && status==='completed' && !draft && <button className="primary" onClick={()=>edit()}>Yeni paket taslağı</button>}
     </div>

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { Link, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessage, json } from './api'
 import { Badge, date, ErrorText, StatusPanel, useFieldErrors } from './ui'
 import { VersionHistory, type FileVersion } from './version-history'
@@ -43,12 +43,17 @@ export function InternalRequests({ onExpired }: { onExpired: () => void }) {
       : <RequestList options={options.value} onExpired={onExpired} />
 }
 
+const pageSize = 25
+
 function RequestList({ options,onExpired }: { options:Options; onExpired:() => void }) {
+  const { search } = useLocation()
   const [filter,setFilter] = useSearchParams()
   const [mobile,setMobile] = useState(false)
   const [retry,setRetry] = useState(0)
   const result = useResult<{ requests:Row[]; total:number }>('/requests?' + filter,onExpired,retry)
   const page = Number(filter.get('page') ?? 1)
+  const total = result?.value?.total ?? 0
+  const pageCount = Math.max(1,Math.ceil(total / pageSize))
   const applied = [
     { key:'customer', label:'Müşteri', value:options.customers.find(item => item.id === filter.get('customer'))?.name },
     { key:'period', label:'Dönem', value:options.periods.find(item => item.id === filter.get('period'))?.name },
@@ -72,7 +77,7 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
   return <section className="surface table-wrap live-requests" aria-labelledby="request-list-title">
     <div className="table-title list-header">
       <div><h2 id="request-list-title">Talep listesi</h2>{result?.value && <p className="muted">{result.value.total} talep</p>}</div>
-      <Link className="button primary" to="/panel/talepler/yeni"><span aria-hidden="true">＋ </span>Yeni talep</Link>
+      <Link className="button primary" to={'/panel/talepler/yeni' + search}><span aria-hidden="true">＋ </span>Yeni talep</Link>
     </div>
     <div className="list-toolbar">
     <button className="mobile-filter" type="button" aria-expanded={mobile} aria-controls="request-filters" onClick={() => setMobile(!mobile)}>
@@ -91,6 +96,12 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
       <label>Son tarih filtresi<select value={filter.get('overdue') ?? ''} onChange={event => change('overdue',event.target.value)}>
         <option value="">Tüm son tarihler</option><option value="true">Yalnızca gecikenler</option>
       </select></label>
+      <label>Aktif müşteri iş akışı<select value={filter.get('metric') ?? ''} onChange={event => change('metric',event.target.value)}>
+        <option value="">Tümü</option>
+        <option value="review">İnceleme bekleyen</option>
+        <option value="delivery">Teslimata hazır</option>
+        <option value="overdue">Gecikenler</option>
+      </select></label>
       <label>Sırala<select value={filter.get('sort') ?? 'due-desc'} onChange={event => change('sort',event.target.value)}>
         <option value="due-desc">Son tarih · uzak tarih önce</option><option value="due-asc">Son tarih · erken tarih önce</option>
       </select></label>
@@ -108,19 +119,24 @@ function RequestList({ options,onExpired }: { options:Options; onExpired:() => v
         : result.value.requests.length ? <table className="request-table" aria-labelledby="request-list-title">
           <thead><tr><th scope="col">Müşteri / Tesis</th><th scope="col">Durum</th><th scope="col">Son tarih</th><th scope="col">Dönem</th><th scope="col">Kabul edilen</th><th scope="col"><span className="sr-only">İşlem</span></th></tr></thead>
           <tbody>{result.value.requests.map(row => <tr key={row.id}>
-            <td className="request-identity" data-label="Müşteri / Tesis"><Link to={'/panel/talepler/' + row.id}>{row.customer}</Link><small>{row.facility}</small></td>
-            <td className="request-state" data-label="Durum"><div className="badges"><Badge>{requestLabels[row.status]}</Badge>{row.overdue && <Badge>Gecikti</Badge>}</div></td>
+            <td className="request-identity" data-label="Müşteri / Tesis"><Link to={'/panel/talepler/' + row.id + search}>{row.customer}</Link><small>{row.facility}</small></td>
+            <td className="request-state" data-label="Durum"><div className="badges"><Badge>{requestLabels[row.status]}</Badge>{row.overdue && <Badge>Gecikti</Badge>}
+              {!row.archived && row.pendingReview && <Badge>İnceleme bekliyor</Badge>}
+              {!row.archived && row.readyForDelivery && <Badge>Teslimata hazır belge var</Badge>}</div></td>
             <td data-label="Son tarih"><time dateTime={row.dueDate}>{date(row.dueDate)}</time></td>
             <td data-label="Dönem">{row.period}</td>
             <td data-label="Kabul edilen"><span className="numeric">{row.accepted} / {row.itemCount}</span></td>
-            <td className="request-row-action"><Link className="button" aria-label={row.customer + ', ' + row.facility + ' talebinin detayı'} to={'/panel/talepler/' + row.id}>Detay <span aria-hidden="true">→</span></Link></td>
+            <td className="request-row-action"><Link className="button" aria-label={row.customer + ', ' + row.facility + ' talebinin detayı'} to={'/panel/talepler/' + row.id + search}>Detay <span aria-hidden="true">→</span></Link></td>
           </tr>)}</tbody></table> : <StatusPanel>
-            {applied.length ? 'Filtrelere uygun talep bulunamadı.' : page > 1 ? 'Bu sayfada talep yok.' : 'Henüz talep oluşturulmadı.'}
+            {page > 1 ? 'Bu sayfada talep yok.' : applied.length ? 'Filtrelere uygun talep bulunamadı.' : 'Henüz talep oluşturulmadı.'}
           </StatusPanel>}
-    {result?.value && (page > 1 || result.value.total > 25) && <div className="actions panel-pagination">
-      <button disabled={page <= 1} onClick={() => change('page',String(page - 1))}>Önceki</button><span className="muted">Sayfa {page}</span>
-      <button disabled={page * 25 >= result.value.total} onClick={() => change('page',String(page + 1))}>Sonraki</button>
-    </div>}
+    {result?.value && (page > 1 || pageCount > 1) && <nav className="actions panel-pagination" aria-label="Talep sayfaları">
+      {page > pageCount ? <button onClick={() => change('page','')}>İlk sayfaya dön</button> : <>
+        <button disabled={page <= 1} onClick={() => change('page',String(page - 1))}>Önceki</button>
+        <span className="muted numeric" aria-current="page">Sayfa {page} / {pageCount}</span>
+        <button disabled={page >= pageCount} onClick={() => change('page',String(page + 1))}>Sonraki</button>
+      </>}
+    </nav>}
   </section>
 }
 
@@ -146,6 +162,7 @@ const itemInput = (items: EditableItem[]) => items.map(item => ({ name:item.name
 
 function NewDraft({ options,onExpired }: { options:Options; onExpired:() => void }) {
   const navigate = useNavigate()
+  const { search } = useLocation()
   const [customer,setCustomer] = useState('')
   const [facility,setFacility] = useState('')
   const [items,setItems] = useState<EditableItem[]>([])
@@ -161,13 +178,13 @@ function NewDraft({ options,onExpired }: { options:Options; onExpired:() => void
       const result = await api<{ id:string }>('/requests',json('POST',{
         customerId:customer,facilityId:facility,periodId:fields.get('period'),dueDate:fields.get('due'),items:itemInput(items),
       }))
-      navigate('/panel/talepler/' + result.id,{ replace:true })
+      navigate('/panel/talepler/' + result.id + search,{ replace:true })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onExpired()
       else setError(errorMessage(error))
     } finally { setBusy(false) }
   }
-  return <><Link className="back" to="/panel/talepler">← Talepler</Link>
+  return <><Link className="back" to={'/panel/talepler' + search}>← Talepler</Link>
     <section className="surface external-card draft-card"><h2>Yeni belge talebi</h2>
     <form aria-busy={busy} onInvalid={validation.invalid} onSubmit={event => void create(event)}>
       <fieldset disabled={busy} className="request-form"><legend>Talep bilgileri</legend>
@@ -181,16 +198,20 @@ function NewDraft({ options,onExpired }: { options:Options; onExpired:() => void
         <div><label>Son tarih<input {...validation.field('due')} required type="date" data-invalid="Geçerli bir son tarih girin." /></label>{validation.error('due')}</div>
       </fieldset>
       <ItemEditor items={items} products={facilities.find(item => item.id === facility)?.products ?? []} update={setItems} validation={validation} />
-      <ErrorText value={error} /><div className="actions"><button className="primary" disabled={busy}>{busy ? 'Taslak kaydediliyor…' : 'Taslak oluştur'}</button><Link className="button" to="/panel/talepler">Vazgeç</Link></div>
+      <ErrorText value={error} /><div className="actions"><button className="primary" disabled={busy}>{busy ? 'Taslak kaydediliyor…' : 'Taslak oluştur'}</button><Link className="button" to={'/panel/talepler' + search}>Vazgeç</Link></div>
     </form>
   </section></>
 }
 
 function RequestDetail({ id,options,onExpired }: { id:string; options:Options; onExpired:() => void }) {
+  const { search } = useLocation()
   const [version,setVersion] = useState(0)
   const result = useResult<Detail>('/requests/' + encodeURIComponent(id),onExpired,version,true)
   const request = result?.value
   const [draftItems,setDraftItems] = useState<EditableItem[]>()
+  const [query,setQuery] = useState('')
+  const [status,setStatus] = useState('')
+  const [showHistory,setShowHistory] = useState(false)
   const [email,setEmail] = useState<string>()
   const [busy,setBusy] = useState('')
   const pending = useRef(false)
@@ -206,6 +227,7 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
       await api('/requests/' + id + '/' + path,body ? json(method,body) : { method })
       setVersion(value => value + 1)
       setDraftItems(undefined)
+      if (target === 'items') { setQuery(''); setStatus('') }
       setFeedback({ target,notice:success })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onExpired()
@@ -213,13 +235,21 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
       else setFeedback({ target,error:errorMessage(error) })
     } finally { pending.current = false; setBusy('') }
   }
-  if (result?.error) return <><ErrorText value={result.error} /><Link to="/panel/talepler">Taleplere dön</Link></>
+  if (result?.error) return <><ErrorText value={result.error} /><Link to={'/panel/talepler' + search}>Taleplere dön</Link></>
   if (!request) return <StatusPanel loading>Talep yükleniyor…</StatusPanel>
   const invitation = request.invitations[0]
   const currentEmail = email ?? invitation?.email ?? ''
   const draft = request.status === 'draft'
   const products = options.facilities.find(entry => entry.id === request.facilityId)?.products ?? []
-  return <><Link className="back" to="/panel/talepler">← Talepler</Link>
+  const productNames = new Map(products.map(product => [product.id,product.name]))
+  const scopeName = (item:Item) => item.scope === 'facility' ? 'Tesis kapsamı' : productNames.get(item.productId ?? '') ?? 'Ürün kapsamı'
+  const term = query.trim().toLocaleLowerCase('tr-TR')
+  const statuses = [null,'in_review','revision_requested','accepted']
+  const visibleItems = request.items.filter(item =>
+    (!status || itemLabel(item.status) === status) &&
+    (item.name + ' ' + scopeName(item)).toLocaleLowerCase('tr-TR').includes(term))
+  const history = request.history ?? []
+  return <><Link className="back" to={'/panel/talepler' + search}>← Talepler</Link>
     <section className="surface external-card panel-space detail-summary">
       <div className="section-heading"><div><h2>{request.customer}</h2>
         <p className="muted">{request.facility}</p></div>
@@ -227,23 +257,38 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
       </div>
       <dl className="info-grid"><div><dt>Dönem</dt><dd>{request.period}</dd></div>
         <div><dt>Son tarih</dt><dd><time dateTime={request.dueDate}>{date(request.dueDate)}</time></dd></div>
-        <div><dt>Kabul edilen kalem</dt><dd className="numeric">{request.accepted} / {request.itemCount}</dd></div>
-        {!request.archived && <div className="summary-action"><a className="button" href="#request-invitation">Davet işlemleri <span aria-hidden="true">↓</span></a></div>}
+        <div className="acceptance"><dt>Kabul edilen kalem</dt><dd className="numeric">{request.accepted} / {request.itemCount}
+          <progress aria-label="Kabul edilen kalem" max={request.itemCount || 1} value={request.accepted}/></dd></div>
       </dl>
+      <nav className="request-links" aria-label="Talep bölümleri">
+        <a href="#request-items">Belgeler</a><a href="#request-invitation">Üretici daveti</a>
+        <a href="#request-delivery">Teslim paketleri</a><a href="#request-history">İşlem geçmişi</a>
+      </nav>
       {request.archived && <p className="notice">Arşivlenmiş müşterinin talebi salt okunurdur.</p>}
     </section>
     <div className="live-detail-grid">
-    <section className="surface external-card detail-items">
+    <section id="request-items" tabIndex={-1} className="surface external-card detail-items">
       <div className="section-heading"><h2>Belge kalemleri</h2>
         {draft && !request.archived && !draftItems && <button disabled={!!busy} onClick={() => { itemValidation.clear(); setDraftItems(request.items.map(item => ({ key:item.id,name:item.name,productId:item.productId }))) }}>Kalemleri düzenle</button>}
       </div>
-      {!draftItems && request.items.length > 0 && <ul className="internal-items">{request.items.map(item => <li key={item.id}><div className="section-heading"><div><strong>{item.name}</strong>
-        <small>{item.scope === 'facility' ? 'Tesis kapsamı' : products.find(product => product.id === item.productId)?.name}</small></div>
+      {!draftItems && request.items.length > 0 && <>
+        <div className="item-filters">
+          <input type="search" aria-label="Belge veya kapsam ara" placeholder="Belge veya kapsam ara" value={query} onChange={event=>setQuery(event.target.value)}/>
+          <select aria-label="Belge durumu" value={status} onChange={event=>setStatus(event.target.value)}>
+            <option value="">Tüm durumlar ({request.items.length})</option>
+            {statuses.map(value => <option key={itemLabel(value)} value={itemLabel(value)}>{itemLabel(value)} ({request.items.filter(item=>itemLabel(item.status)===itemLabel(value)).length})</option>)}
+          </select>
+        </div>
+        {(query || status) && <div className="section-heading filter-result"><small role="status">{visibleItems.length ? visibleItems.length + ' kalem gösteriliyor' : 'Eşleşen belge bulunamadı.'}</small>
+          <button onClick={()=>{setQuery('');setStatus('')}}>Filtreleri temizle</button></div>}
+      </>}
+      {!draftItems && visibleItems.length > 0 && <ul className="internal-items">{visibleItems.map(item => <li key={item.id}><div className="section-heading"><div><strong>{item.name}</strong>
+        <small>{scopeName(item)}</small></div>
         <Badge>{itemLabel(item.status)}</Badge></div><VersionHistory request={request.id} versions={item.versions} />
         <ReviewActions request={request.id} item={item.id} version={item.versions?.[0]?.id}
           enabled={!request.archived&&request.status==='open'&&item.versions?.[0]?.status==='in_review'}
           onChange={()=>setVersion(value=>value+1)} onExpired={onExpired}/></li>)}</ul>}
-      {!request.archived && request.items.some(item=>item.status==='in_review')&&
+      {!request.archived && visibleItems.some(item=>item.status==='in_review')&&
         <small>Kabul edildi, danışmanın belge iş akışı onayıdır.</small>}
       {!request.items.length && !draftItems && <StatusPanel>Henüz belge kalemi yok.</StatusPanel>}
       {draft && !request.archived && draftItems && <form aria-busy={busy === 'items'} onInvalid={itemValidation.invalid} onSubmit={event => {
@@ -254,6 +299,7 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
       {feedback?.target === 'items' && <><ErrorText value={feedback.error ?? ''} />{feedback.notice && <p className="success-message" role="status">{feedback.notice}</p>}</>}
     </section>
     <section id="request-invitation" tabIndex={-1} className="surface external-card invite-card"><h2>Üretici daveti</h2>
+      {request.archived && !invitation && <StatusPanel>Davet kaydı yok.</StatusPanel>}
       {invitation && <div className="invite-summary">
         <div className="section-heading"><strong>{invitation.email}</strong><Badge>{invitation.active ? 'Geçerli' : invitation.revokedAt ? 'İptal edildi' : 'Süresi doldu'}</Badge></div>
         <dl className="invite-info"><div><dt>Bağlantı bitişi</dt><dd>{date(invitation.expiresAt)}</dd></div>
@@ -275,8 +321,10 @@ function RequestDetail({ id,options,onExpired }: { id:string; options:Options; o
     </section></div>
     <DeliveryPanel request={request.id} status={request.status} archived={request.archived} items={request.items}
       onExpired={onExpired} refresh={()=>setVersion(value=>value+1)}/>
-    <section className="surface external-card"><h2>İşlem geçmişi</h2>
-      <ul className="internal-items">{request.history?.map(event=><li key={event.id}>
+    <section id="request-history" tabIndex={-1} className="surface external-card"><div className="section-heading"><h2>İşlem geçmişi</h2>
+      {history.length > 5 && <button aria-expanded={showHistory} aria-controls="history-events" onClick={()=>setShowHistory(!showHistory)}>
+        {showHistory ? 'İlk 5 kaydı göster' : 'Tümünü göster (' + history.length + ')'}</button>}</div>
+      <ul className="history-events" id="history-events">{(showHistory ? history : history.slice(0,5)).map(event=><li key={event.id}>
         <strong>{actionLabels[event.action]??event.action}</strong>
         {event.record&&<p>{event.record}</p>}
         <small>{event.actor ?? (event.actorKind==='invitation'?'Davetli kullanıcı':'Sistem')} · {eventTime.format(new Date(event.time))}</small>
