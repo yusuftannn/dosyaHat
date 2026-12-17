@@ -169,5 +169,25 @@ export async function verifyDelivery(t:TestContext,db:pg.Client,databaseUrl:stri
       const list=await (await call(packages,'GET',undefined,admin)).json()
       assert.equal(list.find((row:{id:string})=>row.id===published).shareActive,false)
     })
+    await t.test('archive closes producer and recipient links permanently while assigned staff retain read access',async()=>{
+      const email='archive@example.invalid'
+      const renew=()=>call(base+'/invitation/renew','POST',{email},admin)
+      assert.equal((await renew()).status,204)
+      while(await deliverNext(pool,key,config.origin,async message=>{mail.push(message)})) { /* drain */ }
+      const producer=mail.find(m=>m.to===email)?.text.match(/#([\w-]{43})/)?.[1]
+      const recipientToken=mail.filter(m=>m.to===recipient&&m.subject.endsWith('Delivery package')).at(-1)?.text.match(/#([\w-]{43})/)?.[1]
+      assert(producer && recipientToken)
+      const producerView=()=>call('/producer/view','POST',{token:producer})
+      assert.equal((await producerView()).status,200)
+      assert.equal((await view(recipientToken)).status,200)
+      for (const action of ['archive','activate']) {
+        assert.equal((await call('/customers/'+customer+'/'+action,'POST',undefined,admin)).status,200)
+        assert.equal((await producerView()).status,404)
+        assert.equal((await view(recipientToken)).status,404)
+        assert.equal((await call(base,'GET',undefined,advisor)).status,200)
+        assert.equal((await call(packages,'GET',undefined,advisor)).status,200)
+        if (action==='archive') assert.equal((await renew()).status,409)
+      }
+    })
   } finally {await app.close();await pool.end()}
 }

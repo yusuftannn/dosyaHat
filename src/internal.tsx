@@ -8,7 +8,10 @@ import { Dashboard } from './dashboard'
 type Workspace = { id: string; name: string; role: 'admin' | 'consultant' }
 type Session = { activeWorkspace: Workspace | null; workspaces: Workspace[] }
 type Customer = { id: string; name: string; archivedAt: string | null }
-type CustomerPage = { customers: Customer[]; total: number }
+type Plan = {plan:string; capacity:number}
+type Change = {operator_ref:string; created_at:string; details:{previous:Plan|null; next:Plan}}
+const showPlan = (p:Plan|null) => p ? p.plan+' ('+p.capacity+')' : 'Plansız'
+type CustomerPage = { subscription?: {plan:string|null; capacity:number|null; used:number; history:Change[]}|null; customers: Customer[]; total: number }
 
 export function Login() {
   const location = useLocation()
@@ -170,18 +173,50 @@ function Results({ target, detail, searched, page, setPage, retry, onExpired }: 
     return () => controller.abort()
   }, [target, onExpired])
 
+  const [busy,setBusy] = useState(false)
+  const [failure,setFailure] = useState('')
+  async function save(path:string, body:object) {
+    setBusy(true)
+    try {
+      await api(path,json('POST',body))
+      retry()
+    } catch (err) {
+      if (err instanceof ApiError && err.status===401) onExpired()
+      else setFailure(errorMessage(err))
+    } finally { setBusy(false) }
+  }
   if (error) return <><ErrorText value={error} /><button onClick={retry}>Tekrar dene</button></>
   if (!data) return <StatusPanel loading>Müşteriler yükleniyor…</StatusPanel>
   if (detail && 'name' in data) return <section className="surface external-card">
     <h2>{data.name}</h2><Badge>{data.archivedAt ? 'Arşivde' : 'Aktif'}</Badge>
   </section>
   if (!('customers' in data)) return null
-  return <section className="surface table-wrap">
+  const plan = data.subscription
+  return <>
+    {plan && <section className="surface capacity">
+      <strong>{plan.plan ?? 'Plan tanımlı değil'} · Aktif üretici müşteri {plan.used} / {plan.capacity ?? '—'}</strong>
+      <form className="actions" onSubmit={event=>{
+        event.preventDefault()
+        void save('/customers',{name:new FormData(event.currentTarget).get('name')})
+      }}>
+        <label>Yeni üretici müşteri<input name="name" required maxLength={120}/></label>
+        <button disabled={busy}>Müşteri oluştur</button>
+      </form>
+      <details><summary>Son plan değişiklikleri</summary>
+        {plan.history.map(h=><p key={h.created_at}>{new Date(h.created_at).toLocaleString('tr-TR')} · DosyaHat işletmecisi ({h.operator_ref}) · {showPlan(h.details.previous)} → {showPlan(h.details.next)}</p>)}
+      </details>
+      {failure && <ErrorText value={failure}/>}
+    </section>}
+    <section className="surface table-wrap">
     {data.customers.length ? <table>
-      <thead><tr><th>Müşteri</th><th>Durum</th></tr></thead>
+      <thead><tr><th>Müşteri</th><th>Durum</th>{plan && <th>İşlem</th>}</tr></thead>
       <tbody>{data.customers.map(customer => <tr key={customer.id}>
         <td data-label="Müşteri"><Link to={'/panel/musteri/' + customer.id}>{customer.name}</Link></td>
         <td data-label="Durum"><Badge>{customer.archivedAt ? 'Arşivde' : 'Aktif'}</Badge></td>
+        {plan && <td data-label="İşlem"><button disabled={busy} onClick={()=>{
+          if (customer.archivedAt || window.confirm(customer.name+' arşivlensin mi? Tüm davet ve paylaşım bağlantıları kalıcı olarak kapanacak.'))
+            void save('/customers/'+customer.id+(customer.archivedAt?'/activate':'/archive'),{})
+        }}>{customer.archivedAt?'Yeniden etkinleştir':'Arşivle'}</button></td>}
       </tr>)}</tbody>
     </table> : <StatusPanel>{searched ? "Aramanıza uygun müşteri bulunamadı." : "Henüz görüntülenecek müşteri yok."}</StatusPanel>}
     {data.total > 25 && <div className="actions panel-pagination">
@@ -189,5 +224,5 @@ function Results({ target, detail, searched, page, setPage, retry, onExpired }: 
       <span>{page} / {Math.ceil(data.total / 25)}</span>
       <button onClick={() => setPage(page + 1)} disabled={page * 25 >= data.total}>Sonraki</button>
     </div>}
-  </section>
+  </section></>
 }

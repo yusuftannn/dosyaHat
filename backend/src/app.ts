@@ -17,7 +17,7 @@ export function createApp(config: Config, files = defaultFiles(), now?: () => Da
     logger: config.environment !== 'test',
     genReqId: () => randomUUID(),
     requestIdHeader: false,
-    trustProxy: false,
+    trustProxy: config.environment === 'production' ? (_address,hop) => hop === 0 : false,
     logController: new LogController({ disableRequestLogging: true }),
   })
   const pool = new pg.Pool({

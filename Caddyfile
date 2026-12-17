@@ -1,0 +1,18 @@
+{$DOMAIN} {
+  @backend path /api /api/* /health /ready
+  handle @backend {
+    request_body {
+      max_size 27MB
+    }
+    reverse_proxy api:3001 {
+      transport http {
+        response_header_timeout 180s
+      }
+    }
+  }
+  handle {
+    root * /srv
+    try_files {path} /index.html
+    file_server
+  }
+}

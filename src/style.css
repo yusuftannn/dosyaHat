@@ -719,3 +719,7 @@ section[id^="request-"] { scroll-margin-top: 16px; min-width: 0; }
   .dashboard-filters { grid-template-columns: minmax(0,1fr); align-items: stretch; }
   .dashboard-filters .text-button { justify-self: start; }
 }
+
+.capacity { padding: 1rem; display: grid; gap: 1rem; margin-bottom: 1rem; overflow-wrap: anywhere }
+.capacity .actions { align-items: end; flex-wrap: wrap }
+.capacity summary { cursor: pointer }

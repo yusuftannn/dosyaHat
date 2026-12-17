@@ -42,5 +42,12 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   } catch {
     throw new Error('APP_ORIGIN geçerli bir HTTPS origin olmalıdır. Yerel geliştirmede loopback HTTP kullanılabilir.')
   }
+  if (environment === 'production') {
+    for (const key of ['MAIL_PAYLOAD_KEY','SMTP_HOST','SMTP_PORT','SMTP_USER','SMTP_PASSWORD','SMTP_FROM',
+      'S3_ENDPOINT','S3_BUCKET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY','CLAMD_HOST']) {
+      if (!env[key]?.trim()) throw Error(key+' üretimde zorunludur.')
+    }
+    if (!['465','587'].includes(env.SMTP_PORT!)) throw Error('SMTP_PORT 465 veya 587 olmalıdır.')
+  }
   return { databaseUrl, port, host, environment, origin, mailPayloadKey:mailKey(env) }
 }

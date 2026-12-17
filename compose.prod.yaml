@@ -1,0 +1,78 @@
+x-app: &app
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+    target: production
+  restart: unless-stopped
+  environment:
+    NODE_ENV: production
+    API_HOST: 0.0.0.0
+    APP_ORIGIN: https://${DOMAIN:?DOMAIN required}
+    DATABASE_URL: postgresql://dosyahat:${POSTGRES_PASSWORD:?use hex password}@db:5432/dosyahat
+    MAIL_PAYLOAD_KEY: ${MAIL_PAYLOAD_KEY:?64 hex characters required}
+    SMTP_HOST: ${SMTP_HOST:?required}
+    SMTP_PORT: ${SMTP_PORT:?required}
+    SMTP_USER: ${SMTP_USER:?required}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:?required}
+    SMTP_FROM: ${SMTP_FROM:?required}
+    S3_ENDPOINT: http://storage:8333
+    S3_FORCE_PATH_STYLE: 'true'
+    S3_REGION: us-east-1
+    S3_BUCKET: ${S3_BUCKET:?required}
+    S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?required}
+    S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?required}
+    CLAMD_HOST: scanner
+  depends_on:
+    db:
+      condition: service_healthy
+    storage:
+      condition: service_started
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dosyahat
+      POSTGRES_USER: dosyahat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, dosyahat]
+      interval: 3s
+      retries: 20
+  storage:
+    image: chrislusf/seaweedfs:4.22
+    restart: unless-stopped
+    command: [mini, "-dir=/data", "-ip.bind=0.0.0.0"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?required}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?required}
+      S3_BUCKET: ${S3_BUCKET:?required}
+    volumes: [object_data:/data]
+  scanner:
+    image: clamav/clamav:1.4.3
+    restart: unless-stopped
+    volumes: [clamav_data:/var/lib/clamav]
+  api:
+    <<: *app
+    tmpfs: ["/tmp:mode=1777,size=160m"]
+  worker:
+    <<: *app
+    command: [node, backend/dist/worker.js]
+  web:
+    build:
+      context: .
+      dockerfile: web.Dockerfile
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?required}
+    ports:
+      - "${BIND_IP:-0.0.0.0}:${HTTPS_PORT:-443}:${HTTPS_PORT:-443}"
+      - "${BIND_IP:-0.0.0.0}:${HTTP_PORT:-80}:80"
+    volumes: [certs:/data]
+    depends_on: [api]
+volumes:
+  postgres_data:
+  object_data:
+  clamav_data:
+  certs:

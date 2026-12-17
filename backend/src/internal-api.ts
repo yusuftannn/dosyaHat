@@ -1,3 +1,4 @@
+import { changeCustomer } from './capacity.js'
 import { createHash, randomBytes } from 'node:crypto'
 import cookie from '@fastify/cookie'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
@@ -162,6 +163,17 @@ export async function registerInternalApi(app: FastifyInstance, pool: pg.Pool, c
       }
       return fail(request, reply, 404, 'customer_not_found', 'Müşteri bulunamadı.')
     })
+    for (const action of ['create','archive','activate'] as const) {
+      routes.post<{ Params:{id:string}; Body:{name?:string} }>(
+        action === 'create' ? '/customers' : '/customers/:id/'+action, async (request,reply) => {
+          const session = await readSession(request)
+          if (!session) return unauthorized(request,reply)
+          if (!session.workspace_id) return fail(request,reply,409,'workspace_required','Önce çalışma alanı seçin.')
+          const result = await changeCustomer(pool,{...session,workspace_id:session.workspace_id},action,
+            action === 'create' ? request.body?.name : request.params.id)
+          return reply.code(action === 'create' ? 201 : 200).send(result)
+        })
+    }
     registerRequestRoutes(routes,pool,config,readSession,config.mailPayloadKey,now)
     registerFileRoutes(routes,pool,uploads,readSession,files)
     registerDelivery(routes,pool,uploads,config,readSession,files?.store)

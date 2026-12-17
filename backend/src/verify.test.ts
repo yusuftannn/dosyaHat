@@ -1,3 +1,4 @@
+import { changeCustomer,setPlan } from './capacity.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -178,6 +179,33 @@ test('isolated PostgreSQL migration, seed, integrity and HTTP readiness', {
     await verifyFileTransfers(t, db, url.href)
     await verifyDelivery(t, db, url.href)
     await verifyDashboard(t, db, url.href)
+    await t.test('capacity serializes create and activation, preserves over-limit accounts and audits actual changes',async()=>{
+      const pool = new pg.Pool({connectionString:url.href})
+      try {
+        const w = (await db.query("INSERT INTO workspaces(name) VALUES ('Capacity') RETURNING id")).rows[0].id
+        const u = (await db.query("INSERT INTO memberships SELECT $1,id,'admin',now() FROM users LIMIT 1 RETURNING user_id",[w])).rows[0].user_id
+        const actor = {workspace_id:w,user_id:u}
+        const create = () => changeCustomer(pool,actor,'create','Metal')
+        const plan = (n:string) => setPlan(pool,w,'Pilot',n,'operator-1')
+        await assert.rejects(create(),{code:'missing_plan'})
+        for (const limit of ['0','-1','2.5','2147483648']) await assert.rejects(plan(limit))
+        await Promise.all([plan('2'),plan('2')])
+        const first = await create()
+        const second = await create()
+        await plan('1')
+        await assert.rejects(create(),{code:'capacity_full'})
+        await changeCustomer(pool,actor,'archive',first.id)
+        const activate = () => changeCustomer(pool,actor,'activate',first.id)
+        await assert.rejects(activate(),{code:'capacity_full'})
+        await changeCustomer(pool,actor,'archive',second.id)
+        const race = await Promise.allSettled([create(),activate()])
+        assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
+        assert.equal(race.find(r=>r.status==='rejected')?.reason.code,'capacity_full')
+        const events = await db.query("SELECT details,operator_ref FROM audit_events WHERE workspace_id=$1 AND actor_kind='operator' ORDER BY created_at",[w])
+        assert.equal(events.rowCount,2)
+        assert.deepEqual(events.rows[1],{details:{previous:{plan:'Pilot',capacity:2},next:{plan:'Pilot',capacity:1}},operator_ref:'operator-1'})
+      } finally { await pool.end() }
+    })
   } finally {
     try {
       await client?.end()
