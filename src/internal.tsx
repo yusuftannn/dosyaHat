@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { Badge, ErrorText, Heading, Sidebar, StatusPanel, useFieldErrors } from './ui'
+import { Badge, ErrorText, Heading, NavIcon, Sidebar, StatusPanel, useFieldErrors } from './ui'
 import { api, ApiError, errorMessage, json } from './api'
 import { InternalRequests } from './requests'
 import { Dashboard } from './dashboard'
@@ -18,6 +18,7 @@ export function Login() {
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [visible, setVisible] = useState(false)
   const validation = useFieldErrors('login')
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -42,7 +43,16 @@ export function Login() {
       {location.state?.expired && <p className="notice" role="status">Oturum bulunamadı veya süresi doldu. Yeniden giriş yapın.</p>}
       <form aria-busy={busy} onInvalid={validation.invalid} onSubmit={event => void submit(event)}>
         <div><label>E-posta<input {...validation.field('email')} type="email" autoComplete="username" required maxLength={254} data-invalid="Geçerli bir e-posta adresi girin." /></label>{validation.error('email')}</div>
-        <div><label>Parola<input {...validation.field('password')} type="password" autoComplete="current-password" required maxLength={128} data-invalid="Parolanızı girin." /></label>{validation.error('password')}</div>
+        <div className="password-field">
+          <label htmlFor="login-password">Parola</label>
+          <div>
+            <input id="login-password" {...validation.field('password')} type={visible ? 'text' : 'password'} autoComplete="current-password" required maxLength={128} data-invalid="Parolanızı girin." />
+            <button type="button" className="text-button" onClick={() => setVisible(!visible)}>
+              {visible ? 'Gizle' : 'Göster'}
+            </button>
+          </div>
+          {validation.error('password')}
+        </div>
         <ErrorText value={error} />
         <button className="primary" disabled={busy}>{busy ? 'Giriş yapılıyor…' : 'Giriş yap'}</button>
       </form>
@@ -107,9 +117,9 @@ export function InternalPanel() {
   const active = session?.activeWorkspace
   return <div className="layout">
     <Sidebar label="Danışmanlık paneli" brand={<Link to="/panel" className="brand"><span aria-hidden="true">D</span> DosyaHat</Link>}>
-      <NavLink to="/panel" end>Operasyon</NavLink>
-      <NavLink to="/panel/portfoy" className={({ isActive }) => isActive || detail ? "active" : ""}>Müşteri portföyü</NavLink>
-      <NavLink to="/panel/talepler">Talepler</NavLink>
+      <NavLink to="/panel" end><NavIcon name="dashboard" />Operasyon</NavLink>
+      <NavLink to="/panel/portfoy" className={({ isActive }) => isActive || detail ? "active" : ""}><NavIcon name="customers" />Müşteri portföyü</NavLink>
+      <NavLink to="/panel/talepler"><NavIcon name="requests" />Talepler</NavLink>
     </Sidebar>
     <main>
       <Heading title={active ? requests ? 'Belge talepleri' : dashboard ? 'Operasyon' : 'Müşteri portföyü' : 'Çalışma alanı'} context={active

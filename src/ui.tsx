@@ -37,6 +37,20 @@ export function Badge({ children }: { children: string }) {
         : "neutral";
   return <span className={"badge " + tone}>{children}</span>;
 }
+const navigationPaths = {
+  dashboard: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  customers: "M3 21V5l11-2v18M14 9h7v12H3M7 9h3M7 13h3M7 17h3M17 13h1M17 17h1",
+  requests: "M8 5H5v16h14V5h-3M8 3h8v4H8z M8 14l3 3 5-6",
+  packages: "M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4M12 11v10M8 5l9 4",
+};
+
+export function NavIcon({ name }: { name: keyof typeof navigationPaths }) {
+  return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+    <path d={navigationPaths[name]} />
+  </svg>;
+}
+
 export function Sidebar({ brand, label, children, footer }: {
   brand: ReactNode; label: string; children: ReactNode; footer?: ReactNode;
 }) {
@@ -59,6 +73,7 @@ export function Sidebar({ brand, label, children, footer }: {
       <nav id="app-navigation" aria-label={label} onClick={(event) => {
         if (event.target instanceof Element && event.target.closest("a")) setExpanded(false);
       }}>
+        <span className="nav-label">{label}</span>
         {children}
       </nav>
       {footer}

@@ -174,12 +174,13 @@ export function RequestList() {
   const periods = [
     ...new Set(["2026", ...data.requests.map((entry) => entry.period)]),
   ];
-  const rows = data.requests.filter(
+  const matching = data.requests.filter(
     (entry) =>
       (!query.get("musteri") || query.get("musteri") === entry.customer) &&
-      (!query.get("durum") || query.get("durum") === status(entry)) &&
       (!query.get("donem") || query.get("donem") === entry.period),
   );
+  const selectedStatus = query.get("durum") || "";
+  const rows = matching.filter(entry => !selectedStatus || selectedStatus === status(entry));
   function filter(key: string, value: string) {
     const next = new URLSearchParams(query);
     if (value) next.set(key, value);
@@ -209,7 +210,7 @@ export function RequestList() {
   }
   return (
     <>
-      <Heading title="Talepler" context="Belgeler">
+      <Heading title="Talepler" context="Belge takibi">
         <button
           className="primary"
           onClick={() => {
@@ -223,7 +224,7 @@ export function RequestList() {
       </Heading>
       <div className="surface table-wrap">
         <div className="table-title">
-          <h2>Talep listesi</h2>
+          <h2>Talep listesi <span className="result-count" aria-live="polite">{rows.length}</span></h2>
           <button
             className="mobile-filter"
             aria-expanded={mobileFilters}
@@ -247,18 +248,7 @@ export function RequestList() {
               ))}
             </select>
           </label>
-          <label>
-            Durum
-            <select
-              value={query.get("durum") || ""}
-              onChange={(event) => filter("durum", event.target.value)}
-            >
-              <option value="">Tüm durumlar</option>
-              {["Taslak", "Açık", "Tamamlandı"].map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </label>
+
           <label>
             Dönem
             <select
@@ -271,12 +261,18 @@ export function RequestList() {
               ))}
             </select>
           </label>
-          {query.size > 0 && (
-            <button onClick={() => setQuery({})}>Filtreleri temizle</button>
-          )}
+        </div>
+        <div className="status-options" role="group" aria-label="Talep durumu">
+          {["", "Açık", "Taslak", "Tamamlandı"].map(value => (
+            <button key={value} aria-pressed={selectedStatus === value} onClick={() => filter("durum", value)}>
+              {value || "Tümü"}
+              <span>{value ? matching.filter(entry => status(entry) === value).length : matching.length}</span>
+            </button>
+          ))}
+          {query.size > 0 && <button className="text-button" onClick={() => setQuery({})}>Filtreleri temizle</button>}
         </div>
         {rows.length ? (
-          <table>
+          <table className="request-table">
             <thead>
               <tr>
                 <th>Müşteri / Tesis</th>
@@ -290,7 +286,7 @@ export function RequestList() {
             <tbody>
               {rows.map((entry) => (
                 <tr key={entry.id}>
-                  <td data-label="Müşteri / Tesis">
+                  <td className="request-identity" data-label="Müşteri / Tesis">
                     <Link to={"/talepler/" + entry.id}>
                       {customerFor(data, entry)?.name}
                     </Link>
@@ -298,7 +294,7 @@ export function RequestList() {
                   </td>
                   <td data-label="Dönem">{entry.period}</td>
                   <td data-label="Son tarih">{date(entry.due)}</td>
-                  <td data-label="Durum">
+                  <td className="request-state" data-label="Durum">
                     <div className="badges">
                       <Badge>{status(entry)}</Badge>
                       {overdue(entry) && <Badge>Gecikti</Badge>}
@@ -306,8 +302,9 @@ export function RequestList() {
                   </td>
                   <td data-label="Kabul edilen">
                     {accepted(entry)} / {entry.items.length}
+                    <progress aria-label="Kabul edilen belgeler" max={entry.items.length} value={accepted(entry)} />
                   </td>
-                  <td>
+                  <td className="request-row-action">
                     <Link className="button" to={"/talepler/" + entry.id}>
                       Talebi aç
                     </Link>

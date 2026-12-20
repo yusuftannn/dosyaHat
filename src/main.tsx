@@ -13,7 +13,7 @@ import {
 import { seed, type Demo } from "./demo";
 import { Portfolio, RequestList, RequestDetail } from "./work";
 import { Producer, Recipient, Packages } from "./sharing";
-import { DemoContext, Sidebar, useDemo } from "./ui";
+import { DemoContext, NavIcon, Sidebar, useDemo } from "./ui";
 import { InternalPanel, Login } from "./internal";
 import { ProducerAccess } from "./producer-access";
 import { RecipientAccess } from "./recipient-access";
@@ -32,9 +32,9 @@ function Layout() {
             Marmara Karbon<small>Danışmanlık firması yöneticisi</small>
           </div>
         </div>}>
-        <NavLink to="/portfoy">Müşteri portföyü</NavLink>
-        <NavLink to="/talepler" className={({ isActive }) => isActive || location.pathname === "/" ? "active" : ""}>Talepler</NavLink>
-        <NavLink to="/paketler">Teslim paketleri</NavLink>
+        <NavLink to="/portfoy"><NavIcon name="customers" />Müşteri portföyü</NavLink>
+        <NavLink to="/talepler" className={({ isActive }) => isActive || location.pathname === "/" ? "active" : ""}><NavIcon name="requests" />Talepler</NavLink>
+        <NavLink to="/paketler"><NavIcon name="packages" />Teslim paketleri</NavLink>
       </Sidebar>
       <main>
         <Outlet />
